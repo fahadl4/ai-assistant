@@ -5,24 +5,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
-
 from app.crud.permission import get_permission_by_key, has_permission
 from app.crud.role import get_role_by_id, get_role_by_title
-from app.crud.user import (
-    create_user,
-    get_user_by_email,
-    get_user_count,
-    get_user_by_id
-)
+from app.crud.user import create_user, get_user_by_email, get_user_by_id, get_user_count
 from app.crud.user_permission import create_user_permission, get_user_permissions
-
-from app.models.user import User
 from app.models.permission import Permission
+from app.models.user import User
 from app.models.user_permission import UserPermission
-
-from app.schemas.user import InitialAdminSetup, UserLogin, UserRegistration
 from app.schemas.permission import PermissionResponse, UserPermissionsUpdate
-
+from app.schemas.user import InitialAdminSetup, UserLogin, UserRegistration
 
 #---------------- Creates First User as Super Admin -----------------
 
@@ -84,7 +75,9 @@ async def create_initial_admin(db: AsyncSession, user_data: InitialAdminSetup):
 
         # ---------- Assign All Existing Permissions ----------
         # Retrieve all active permission definitions.
-        result = await db.execute(select(Permission))
+        result = await db.execute(
+            select(Permission).where(Permission.deleted_at.is_(None))
+        )
         permissions = result.scalars().all()
 
         # Assign every existing permission to the initial Super Admin.

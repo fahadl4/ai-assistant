@@ -1,9 +1,10 @@
 from sqlalchemy import select
 
 from app.db.database import AsyncSessionLocal
+from app.db.seed_constants import permissions, roles
 from app.models.permission import Permission
 from app.models.role import Role
-from app.db.seed_constants import roles, permissions
+
 
 async def seed_roles():
     async with AsyncSessionLocal() as db:

@@ -1,11 +1,10 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
-from typing import TYPE_CHECKING
-
 
 if TYPE_CHECKING:
     from app.models.user import User

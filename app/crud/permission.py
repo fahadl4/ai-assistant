@@ -4,7 +4,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.permission import Permission
 from app.models.user_permission import UserPermission
 
-
 # ---------- Get Permission By Key ----------
 
 async def get_permission_by_key(

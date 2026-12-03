@@ -5,7 +5,7 @@ from app.core.permissions import require_permission
 from app.core.security import get_current_user
 from app.db.database import get_db
 from app.models.user import User
-from app.schemas.user import InitialAdminSetup, UserResponse, TokenResponse, UserLogin
+from app.schemas.user import InitialAdminSetup, TokenResponse, UserLogin, UserResponse
 from app.services.user_service import create_initial_admin, login_user
 
 router = APIRouter(

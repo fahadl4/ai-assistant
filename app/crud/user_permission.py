@@ -1,13 +1,12 @@
 
+from datetime import datetime, timezone
+
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.engine import Row
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.permission import Permission
 from app.models.user_permission import UserPermission
-
-from datetime import datetime, timezone
-
 
 #-------------------- Get All User Permissions ------------------
 
