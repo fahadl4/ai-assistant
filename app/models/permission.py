@@ -7,6 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.database import Base
 
 if TYPE_CHECKING:
+    from app.models.document_permission import DocumentPermission
     from app.models.user_permission import UserPermission
 
 class Permission(Base):
@@ -46,5 +47,9 @@ class Permission(Base):
     )
     
     user_permissions: Mapped[list["UserPermission"]] = relationship(
+        back_populates="permission"
+    )
+
+    document_permissions: Mapped[list["DocumentPermission"]] = relationship(
         back_populates="permission"
     )

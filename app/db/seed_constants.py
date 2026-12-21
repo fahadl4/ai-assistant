@@ -23,5 +23,9 @@ permissions = [
             {
                 "permission_key": "manage_permissions",
                 "description": "Allows managing permission assignments for different users."
+            },
+            {
+                "permission_key": "manage_documents",
+                "description": "upload, update, and delete documents"
             }
         ]

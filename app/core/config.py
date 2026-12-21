@@ -1,4 +1,6 @@
 
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,6 +10,10 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     ALGORITHM: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int
+    OPENROUTER_API_KEY: str
+    MAX_DOCUMENT_SIZE_MB: int = 20
+
+    DOCUMENT_STORAGE_PATH: Path = Path("storage/documents")
 
     model_config = SettingsConfigDict(
         env_file=".env",
