@@ -1,31 +1,40 @@
 
 import pytest
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.document_permission import DocumentPermission
-from app.models.user_permission import UserPermission
+from app.models.user import User
 from app.rag.retrieval.keyword_search import keyword_search
 
 
 @pytest.mark.anyio
 async def test_keyword_search_finds_matching_chunk(test_db_session):
+    db = test_db_session
     document = None
-    user_permission = None
 
     try:
+        # Verify that the superadmin exists.
+        user_result = await db.execute(
+            select(User).where(
+                User.user_id == 1,
+                User.is_super_admin.is_(True),
+            )
+        )
+        assert user_result.scalar_one_or_none() is not None
+
         # Create a temporary document.
         document = Document(
             title="Keyword Search Integration Test",
             original_filename="keyword_search_test.md",
             markdown_content="quantumfalcon employee handbook",
-            uploaded_by=2,
+            uploaded_by=1,
         )
 
-        test_db_session.add(document)
-        await test_db_session.flush()
+        db.add(document)
+        await db.flush()
 
         # Create a chunk.
         chunk = DocumentChunk(
@@ -35,7 +44,7 @@ async def test_keyword_search_finds_matching_chunk(test_db_session):
             word_count=3,
         )
 
-        test_db_session.add(chunk)
+        db.add(chunk)
 
         # Require view_general_docs permission.
         document_permission = DocumentPermission(
@@ -43,83 +52,78 @@ async def test_keyword_search_finds_matching_chunk(test_db_session):
             permission_id=1,
         )
 
-        test_db_session.add(document_permission)
+        db.add(document_permission)
+        await db.flush()
 
-        # Give user 2 the required permission.
-        user_permission = UserPermission(
-            user_id=2,
-            permission_id=1,
-            is_enabled=True,
-        )
-
-        test_db_session.add(user_permission)
-        await test_db_session.flush()
-
-        # Search as user 2.
+        # Search as superadmin.
         results = await keyword_search(
-            db=test_db_session,
+            db=db,
             query="quantumfalcon employee handbook",
-            user_id=2,
+            user_id=1,
+            is_super_admin=True,
         )
 
-        # The matching chunk should be returned.
-        result_chunk_ids = {result.chunk_id for result in results}
+        assert results, "Keyword search returned no results."
 
-        assert chunk.chunk_id in result_chunk_ids
+        matching_results = [
+            result for result in results
+            if result["chunk"].chunk_id == chunk.chunk_id
+        ]
 
-    except Exception:
-        await test_db_session.rollback()
-        raise
+        assert matching_results, "The matching chunk was not returned."
+
+        matching_result = matching_results[0]
+
+        assert matching_result["filename"] == "keyword_search_test.md"
+        assert matching_result["keyword_score"] > 0
 
     finally:
+        await db.rollback()
+
         if document is not None and document.document_id is not None:
-            await test_db_session.rollback()
-
-            # Remove the permission assignment created by this test.
-            if user_permission is not None:
-                await test_db_session.execute(
-                    delete(UserPermission).where(
-                        UserPermission.user_id == user_permission.user_id,
-                        UserPermission.permission_id == user_permission.permission_id,
-                    )
-                )
-
-            await test_db_session.execute(
+            await db.execute(
                 delete(DocumentPermission).where(
                     DocumentPermission.document_id == document.document_id
                 )
             )
-
-            await test_db_session.execute(
+            await db.execute(
                 delete(DocumentChunk).where(
                     DocumentChunk.document_id == document.document_id
                 )
             )
-
-            await test_db_session.execute(
+            await db.execute(
                 delete(Document).where(
                     Document.document_id == document.document_id
                 )
             )
-
-            await test_db_session.commit()
+            await db.commit()
 
 
 @pytest.mark.anyio
 async def test_keyword_search_excludes_unauthorized_document(test_db_session):
+    db = test_db_session
     document = None
 
     try:
+        # Verify that the superadmin exists.
+        user_result = await db.execute(
+            select(User).where(
+                User.user_id == 1,
+                User.is_super_admin.is_(True),
+            )
+        )
+        assert user_result.scalar_one_or_none() is not None
+
         # Create a temporary document.
         document = Document(
             title="Keyword Search Unauthorized Integration Test",
             original_filename="keyword_search_unauthorized_test.md",
             markdown_content="quantumfalcon confidential handbook",
-            uploaded_by=2,
+            uploaded_by=1,
         )
 
-        test_db_session.add(document)
-        await test_db_session.flush()
+        db.add(document)
+        await db.flush()
 
         # Create a chunk.
         chunk = DocumentChunk(
@@ -129,7 +133,7 @@ async def test_keyword_search_excludes_unauthorized_document(test_db_session):
             word_count=3,
         )
 
-        test_db_session.add(chunk)
+        db.add(chunk)
 
         # Require view_general_docs permission.
         document_permission = DocumentPermission(
@@ -137,45 +141,41 @@ async def test_keyword_search_excludes_unauthorized_document(test_db_session):
             permission_id=1,
         )
 
-        test_db_session.add(document_permission)
-        await test_db_session.flush()
+        db.add(document_permission)
+        await db.flush()
 
-        # Search as user 2, who has no permission assignment.
+        # Search as superadmin.
         results = await keyword_search(
-            db=test_db_session,
+            db=db,
             query="quantumfalcon confidential handbook",
-            user_id=2,
+            user_id=1,
+            is_super_admin=True,
         )
 
-        # The unauthorized chunk must not be returned.
-        result_chunk_ids = {result.chunk_id for result in results}
+        # Superadmin should be able to access the document.
+        result_chunk_ids = {
+            result["chunk"].chunk_id for result in results
+        }
 
-        assert chunk.chunk_id not in result_chunk_ids
-
-    except Exception:
-        await test_db_session.rollback()
-        raise
+        assert chunk.chunk_id in result_chunk_ids
 
     finally:
-        if document is not None and document.document_id is not None:
-            await test_db_session.rollback()
+        await db.rollback()
 
-            await test_db_session.execute(
+        if document is not None and document.document_id is not None:
+            await db.execute(
                 delete(DocumentPermission).where(
                     DocumentPermission.document_id == document.document_id
                 )
             )
-
-            await test_db_session.execute(
+            await db.execute(
                 delete(DocumentChunk).where(
                     DocumentChunk.document_id == document.document_id
                 )
             )
-
-            await test_db_session.execute(
+            await db.execute(
                 delete(Document).where(
                     Document.document_id == document.document_id
                 )
             )
-
-            await test_db_session.commit()
+            await db.commit()

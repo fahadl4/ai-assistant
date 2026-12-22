@@ -11,13 +11,6 @@ MODEL = "openai/text-embedding-3-small"
 EMBEDDING_DIMENSIONS = 1536
 
 
-# Create an asynchronous OpenAI-compatible client.
-client = AsyncOpenAI(
-    base_url="https://openrouter.ai/api/v1",
-    api_key=settings.OPENROUTER_API_KEY,
-)
-
-
 async def generate_embeddings(texts: list[str]) -> list[list[float]]:
     """
     Generate an embedding vector for each input text.
@@ -27,7 +20,6 @@ async def generate_embeddings(texts: list[str]) -> list[list[float]]:
 
     Returns:
         A list of embedding vectors.
-        Each vector contains 1536 floating-point numbers.
 
     Raises:
         ValueError: If the number of returned embeddings or
@@ -38,13 +30,19 @@ async def generate_embeddings(texts: list[str]) -> list[list[float]]:
     if not texts:
         return []
 
-    # Send all input texts to OpenRouter in one API request.
-    response = await client.embeddings.create(
-        model=MODEL,
-        input=texts,
-    )
+    # Create a client for this call and close it automatically.
+    async with AsyncOpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=settings.OPENROUTER_API_KEY,
+    ) as client:
 
-    # Extract the embedding vectors from the API response.
+        # Send all input texts in one API request.
+        response = await client.embeddings.create(
+            model=MODEL,
+            input=texts,
+        )
+
+    # Extract the embedding vectors.
     embeddings = [
         item.embedding
         for item in response.data

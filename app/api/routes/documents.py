@@ -1,13 +1,15 @@
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.permissions import require_permission
 from app.db.database import get_db
 from app.models.user import User
+from app.rag.ingestion.ingest_document import ingest_document
 from app.services.document_storage_service import save_original_document
 
-# Create the documents router.
 router = APIRouter(
     prefix="/documents",
     tags=["Documents"],
@@ -16,67 +18,96 @@ router = APIRouter(
 
 @router.post("/upload")
 async def upload_documents(
-    # Accept multiple uploaded files in one request.
     files: list[UploadFile] = File(...),
-
-    # Provide a database session for future document ingestion.
     db: AsyncSession = Depends(get_db),
-
-    # Authenticate the user and check the manage_documents permission.
-    # The dependency returns the authenticated user.
     current_user: User = Depends(
         require_permission("manage_documents")
     ),
 ):
-    # Store the result of each individual file upload.
+    # Store the result of each uploaded file.
     results = []
 
     # Process each uploaded file separately.
     for upload_file in files:
+        original_filename = upload_file.filename or "unknown"
+
         try:
-            # Save the original file in filesystem storage.
-            # The returned path is relative to DOCUMENT_STORAGE_PATH.
+            # Step 1: Save the original uploaded file.
             storage_path = await save_original_document(upload_file)
 
-            # Record a successful upload.
+            # Step 2: Determine the file extension.
+            extension = Path(original_filename).suffix.lower()
+
+            # Step 3: Other formats will be processed once
+            # the AI document conversion component is implemented.
+            if extension != ".md":
+                results.append({
+                    "filename": original_filename,
+                    "storage_path": storage_path,
+                    "status": "saved_pending_conversion",
+                })
+                continue
+
+            # Step 4: Get the actual location of the saved file.
+            full_storage_path = (
+                settings.DOCUMENT_STORAGE_PATH / storage_path
+            )
+
+            # Step 5: Read the saved Markdown file.
+            markdown_content = full_storage_path.read_text(
+                encoding="utf-8"
+            )
+
+            # Step 6: Pass the Markdown content to our existing
+            # ingestion function.
+            document = await ingest_document(
+                db=db,
+                title=Path(original_filename).stem,
+                original_filename=original_filename,
+                markdown_content=markdown_content,
+                uploaded_by=current_user.user_id,
+                storage_path=storage_path,
+            )
+
+            # Step 7: Record successful ingestion.
             results.append({
-                "filename": upload_file.filename,
+                "filename": original_filename,
                 "storage_path": storage_path,
-                "status": "uploaded",
+                "document_id": document.document_id,
+                "status": "ingested",
             })
 
         except ValueError as error:
-            # Handle validation errors such as unsupported extensions
-            # or files exceeding the maximum allowed size.
             results.append({
-                "filename": upload_file.filename,
+                "filename": original_filename,
                 "status": "failed",
                 "error": str(error),
             })
 
         except Exception:
-            # Avoid exposing internal server errors to the client.
             results.append({
-                "filename": upload_file.filename,
+                "filename": original_filename,
                 "status": "failed",
-                "error": "An unexpected error occurred while uploading the file.",
+                "error": (
+                    "An unexpected error occurred while processing "
+                    "the document."
+                ),
             })
 
-    # Return a summary of all files processed.
+    # Return a summary of the entire upload request.
     return {
         "total_files": len(files),
-
-        # Count successfully uploaded files.
-        "uploaded_files": sum(
-            result["status"] == "uploaded"
+        "ingested_files": sum(
+            result["status"] == "ingested"
             for result in results
         ),
-
-        # Count failed uploads.
+        "pending_conversion_files": sum(
+            result["status"] == "saved_pending_conversion"
+            for result in results
+        ),
         "failed_files": sum(
             result["status"] == "failed"
             for result in results
         ),
-
         "results": results,
     }

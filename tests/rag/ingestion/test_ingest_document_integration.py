@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
-from app.services.document_service import ingest_document
+from app.rag.ingestion.ingest_document import ingest_document
 
 
 @pytest.mark.anyio

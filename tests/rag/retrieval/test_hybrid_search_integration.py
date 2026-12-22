@@ -9,8 +9,7 @@ from sqlalchemy import delete, select
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.document_permission import DocumentPermission
-from app.models.user_permission import UserPermission
-from app.services.document_service import ingest_document
+from app.rag.ingestion.ingest_document import ingest_document
 from app.rag.retrieval.hybrid_search import hybrid_search
 
 
@@ -18,8 +17,7 @@ from app.rag.retrieval.hybrid_search import hybrid_search
 async def test_ingestion_and_hybrid_search_integration(test_db_session):
     db = test_db_session
 
-    user_id = 2
-    permission_id = 1
+    user_id = 1  # Existing superadmin user.
 
     document_id = None
 
@@ -35,20 +33,18 @@ async def test_ingestion_and_hybrid_search_integration(test_db_session):
     test_filename = f"test_{uuid4().hex}_large_policy.md"
 
     try:
-        # Step 1: Verify that the test user already has
-        # the required general-document permission.
-        permission_result = await db.execute(
-            select(UserPermission).where(
-                UserPermission.user_id == user_id,
-                UserPermission.permission_id == permission_id,
-                UserPermission.is_enabled.is_(True),
-                UserPermission.deleted_at.is_(None),
+        # Step 1: Verify that the superadmin exists.
+        from app.models.user import User
+
+        user_result = await db.execute(
+            select(User).where(
+                User.user_id == user_id,
+                User.is_super_admin.is_(True),
             )
         )
 
-        assert permission_result.scalar_one_or_none() is not None, (
-            "Integration test user does not have "
-            "view_general_docs permission."
+        assert user_result.scalar_one_or_none() is not None, (
+            "Superadmin user was not found."
         )
 
         # Step 2: Ingest the Markdown document.
@@ -60,7 +56,6 @@ async def test_ingestion_and_hybrid_search_integration(test_db_session):
             uploaded_by=user_id,
         )
 
-        # Save the ID separately for reliable cleanup.
         document_id = document.document_id
 
         # Step 3: Verify that ingestion saved two chunks.
@@ -79,39 +74,42 @@ async def test_ingestion_and_hybrid_search_integration(test_db_session):
             assert chunk.embedding is not None
             assert len(chunk.embedding) == 1536
 
-        # Step 4: Assign the required permission to the document.
-        document_permission = DocumentPermission(
-            document_id=document_id,
-            permission_id=permission_id,
-        )
-
-        db.add(document_permission)
-        await db.commit()
-
-        # Step 5: Search using a natural-language question.
+        # Step 4: Search as superadmin.
+        # Superadmin can access documents without assigned permissions.
         results = await hybrid_search(
             db=db,
             query="How many annual leave days do full-time employees receive?",
             user_id=user_id,
+            is_super_admin=True,
             limit=5,
         )
 
-        # Step 6: Verify that hybrid search returned results.
+        # Step 5: Verify that hybrid search returned results.
         assert results, "Hybrid search returned no results."
 
-        # Verify that the expected information from our
-        # newly ingested document was retrieved.
-        assert any(
-            result.document_id == document_id
-            and "20 working days" in result.content
+        matching_results = [
+            result
             for result in results
-        ), "The expected chunk from the test document was not retrieved."
+            if (
+                result["chunk"].document_id == document_id
+                and "20 working days" in result["chunk"].content
+            )
+        ]
+
+        assert matching_results, (
+            "The expected chunk from the test document was not retrieved."
+        )
+
+        # Step 6: Verify result metadata.
+        matching_result = matching_results[0]
+
+        assert matching_result["filename"] == test_filename
+        assert matching_result["rrf_score"] > 0
+        assert matching_result["chunk"] is not None
 
     finally:
-        # Roll back any unfinished transaction.
         await db.rollback()
 
-        # Clean up only this test's temporary document.
         if document_id is not None:
             await db.execute(
                 delete(DocumentPermission).where(

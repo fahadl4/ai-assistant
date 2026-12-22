@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.user import User
-from app.services import document_service
+from app.rag.ingestion import ingest_document
 
 
 @pytest.mark.anyio
@@ -27,7 +27,7 @@ async def test_document_ingestion_with_real_embeddings(test_db_session):
         # Create a document with a unique title.
         unique_id = uuid4().hex[:8]
 
-        document = await document_service.ingest_document(
+        document = await ingest_document.ingest_document(
             db=test_db_session,
             title=f"Integration Test {unique_id}",
             original_filename="integration_test.md",
