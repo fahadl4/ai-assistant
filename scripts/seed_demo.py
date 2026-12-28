@@ -1,6 +1,7 @@
 """Add demo users and company documents, with permissions, for local testing.
 
     uv run python -m scripts.seed_demo --password <password for the demo accounts>
+    uv run python -m scripts.seed_demo --documents-only
 
 Safe to run again: it skips what exists and restores the demo permissions.
 See scripts/README.md for the accounts and questions to try.
@@ -77,8 +78,13 @@ async def permission_id(db, key: str) -> int:
     return permission.permission_id
 
 
-async def get_super_admin(db, password: str) -> User:
+async def get_super_admin(db, password: str | None) -> User:
+    """Return the super admin, creating one on an empty database if a password is given."""
     if await get_user_count(db) == 0:
+        if password is None:
+            raise SystemExit(
+                "No super admin yet. Create one at /setup first, or run without --documents-only."
+            )
         print(f"  created  {ADMIN_EMAIL} (super admin)")
         return await create_initial_admin(
             db,
@@ -154,7 +160,8 @@ async def seed_documents(db, admin_id: int) -> None:
         print(f"  {status}  {filename}  [{', '.join(keys) or 'super admin only'}]")
 
 
-async def main(password: str) -> None:
+async def main(password: str | None) -> None:
+    """Seed users and documents, or only documents when password is None."""
     engine.sync_engine.echo = False
     print(f"Database: {engine.url.host}/{engine.url.database}")
     try:
@@ -163,18 +170,27 @@ async def main(password: str) -> None:
         async with AsyncSessionLocal() as db:
             print("Users")
             admin = await get_super_admin(db, password)
-            await seed_users(db, password)
+            if password is not None:
+                await seed_users(db, password)
             print("Documents")
             await seed_documents(db, admin.user_id)
     finally:
         await engine.dispose()
-    print("Done. Existing accounts keep their current passwords.")
+    print("Done.")
+    if password is not None:
+        print("Existing accounts keep their current passwords.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Add demo data. Use only on a test database.")
-    parser.add_argument("--password", required=True, help="Password for new demo accounts")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--password", help="Password for new demo accounts")
+    mode.add_argument(
+        "--documents-only",
+        action="store_true",
+        help="Add the documents without creating any accounts",
+    )
     args = parser.parse_args()
-    if len(args.password) < 8:
+    if args.password is not None and len(args.password) < 8:
         parser.error("--password must be at least 8 characters")
     asyncio.run(main(args.password))
