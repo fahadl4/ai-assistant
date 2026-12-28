@@ -15,7 +15,7 @@ export function LoginPage() {
 
   return (
     <main className="mx-auto max-w-sm px-4 py-16">
-      <PageTitle title="Sign in">Search your company's documents.</PageTitle>
+      <PageTitle title="Sign in">Ask questions about your company's documents.</PageTitle>
       <form
         className="space-y-4"
         onSubmit={(event) => {

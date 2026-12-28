@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { Navigate, NavLink, Outlet, Route, Routes, useLocation } from "react-router";
 import { useAuth } from "./auth";
+import { AskPage } from "./pages/Ask";
 import { LoginPage } from "./pages/Login";
-import { SearchPage } from "./pages/Search";
 import { SetupPage } from "./pages/Setup";
 import { UploadPage } from "./pages/Upload";
 import { UsersPage } from "./pages/Users";
@@ -14,7 +14,7 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/setup" element={<SetupPage />} />
       <Route element={<Shell />}>
-        <Route index element={<SearchPage />} />
+        <Route index element={<AskPage />} />
         <Route
           path="/documents/upload"
           element={
@@ -74,7 +74,7 @@ function Shell() {
   }
 
   const links = [
-    { to: "/", label: "Search", show: true },
+    { to: "/", label: "Ask", show: true },
     { to: "/documents/upload", label: "Upload", show: can("manage_documents") },
     {
       to: "/admin/users",

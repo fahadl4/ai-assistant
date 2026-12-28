@@ -29,3 +29,29 @@
     outline-offset: 2px;
   }
 }
+
+/* Markdown written by the model, which Tailwind's reset would leave unstyled. */
+@layer components {
+  .answer {
+    @apply leading-relaxed break-words;
+  }
+  .answer > * + * {
+    @apply mt-3;
+  }
+  .answer :is(h1, h2, h3, h4) {
+    @apply font-semibold;
+  }
+  .answer ul {
+    @apply list-disc pl-5;
+  }
+  .answer ol {
+    @apply list-decimal pl-5;
+  }
+  .answer pre,
+  .answer table {
+    @apply block max-w-full overflow-x-auto;
+  }
+  .answer :is(th, td) {
+    @apply border border-line px-2 py-1 text-left;
+  }
+}

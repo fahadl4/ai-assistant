@@ -30,6 +30,13 @@ export type SearchResponse = {
   results: SearchResult[];
 };
 
+export type AskResponse = {
+  question: string;
+  answer: string;
+  // Every file the search returned, not only the ones the answer relied on.
+  sources: string[];
+};
+
 export type UploadResult = {
   filename: string;
   status: "ingested" | "saved_pending_conversion" | "failed";
@@ -128,6 +135,12 @@ export const api = {
     request<SearchResponse>("/rag/search", {
       method: "POST",
       body: JSON.stringify({ query }),
+      signal,
+    }),
+  ask: (question: string, signal?: AbortSignal) =>
+    request<AskResponse>("/rag/ask", {
+      method: "POST",
+      body: JSON.stringify({ question }),
       signal,
     }),
   upload: async (file: File) => {
