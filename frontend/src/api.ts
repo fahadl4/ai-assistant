@@ -30,6 +30,30 @@ export type SearchResponse = {
   results: SearchResult[];
 };
 
+export type Conversation = {
+  conversation_id: number;
+  title: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Message = {
+  message_id: number;
+  conversation_id: number;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+};
+
+export type ConversationDetail = Conversation & { messages: Message[] };
+
+export type ChatReply = {
+  user_message: Message;
+  assistant_message: Message;
+  // Every file the search returned, not only the ones the answer relied on.
+  sources: string[];
+};
+
 export type UploadResult = {
   filename: string;
   status: "ingested" | "saved_pending_conversion" | "failed";
@@ -64,9 +88,7 @@ function errorMessage(body: unknown, status: number): string {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
-    return detail
-      .map((d) => `${d.loc?.at(-1) ?? "input"}: ${d.msg}`)
-      .join("; ");
+    return detail.map((d) => `${d.loc?.at(-1) ?? "input"}: ${d.msg}`).join("; ");
   }
   return status >= 500
     ? "The server couldn't complete this request. Check that the API is running, then try again."
@@ -118,8 +140,7 @@ export const api = {
     password: string;
     role_id: number;
   }) => post<User>("/users/new-user", data),
-  permissions: (userId: number) =>
-    request<Permission[]>(`/users/${userId}/permissions`),
+  permissions: (userId: number) => request<Permission[]>(`/users/${userId}/permissions`),
   setPermissions: (
     userId: number,
     permissions: { permission_key: string; is_enabled: boolean }[],
@@ -130,13 +151,21 @@ export const api = {
       body: JSON.stringify({ query }),
       signal,
     }),
+  conversations: () => request<Conversation[]>("/conversations"),
+  conversation: (id: number, signal?: AbortSignal) =>
+    request<ConversationDetail>(`/conversations/${id}`, { signal }),
+  createConversation: (question: string) => post<Conversation>("/conversations", { question }),
+  sendMessage: (id: number, content: string) =>
+    post<ChatReply>(`/conversations/${id}/messages`, { content }),
+  deleteConversation: (id: number) =>
+    request<unknown>(`/conversations/${id}`, { method: "DELETE" }),
   upload: async (file: File) => {
     const form = new FormData();
     form.append("files", file);
-    const response = await request<{ results: UploadResult[] }>(
-      "/documents/upload",
-      { method: "POST", body: form },
-    );
+    const response = await request<{ results: UploadResult[] }>("/documents/upload", {
+      method: "POST",
+      body: form,
+    });
     return response.results[0];
   },
 };

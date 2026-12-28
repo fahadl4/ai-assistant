@@ -1,6 +1,6 @@
 # Frontend
 
-React UI for the AI assistant API: admin setup, sign-in, document search, Markdown upload and user permissions.
+React UI for the AI assistant API: admin setup, sign-in, chat, document search, Markdown upload and user permissions.
 
 ## Run
 

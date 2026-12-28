@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { FileUp, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, session } from "../api";
-import { Button, PageTitle } from "../ui";
+import { Button, cardClass, FileName, PageTitle } from "../ui";
 
 type Item = {
   id: string;
@@ -43,9 +44,7 @@ export function UploadPage() {
   }
 
   const update = (id: string, change: Partial<Item>) =>
-    setItems((current) =>
-      current.map((item) => (item.id === id ? { ...item, ...change } : item)),
-    );
+    setItems((current) => current.map((item) => (item.id === id ? { ...item, ...change } : item)));
 
   // One request per file, so each reports its own status and one failure
   // doesn't affect the others.
@@ -86,10 +85,11 @@ export function UploadPage() {
           setDragging(false);
           add([...event.dataTransfer.files]);
         }}
-        className={`rounded-lg border-2 border-dashed px-4 py-10 text-center ${dragging ? "border-accent bg-tint" : "border-line bg-panel"}`}
+        className={`rounded-xl border-2 border-dashed px-4 py-14 text-center transition-colors ${dragging ? "border-accent bg-tint" : "border-line bg-panel"}`}
       >
-        <p className="mb-3">Drop .md files here</p>
-        <Button secondary onClick={() => picker.current?.click()}>
+        <FileUp className="mx-auto mb-4 size-8 text-accent" strokeWidth={1.5} aria-hidden />
+        <p className="mb-4 text-lg font-medium">Drop .md files here</p>
+        <Button look="secondary" onClick={() => picker.current?.click()}>
           Choose files
         </Button>
         <input
@@ -107,15 +107,17 @@ export function UploadPage() {
 
       {items.length > 0 && (
         <>
-          <ul className="mt-6 divide-y divide-line rounded-lg border border-line bg-panel" aria-live="polite">
+          <ul className={`mt-6 divide-y divide-line ${cardClass}`} aria-live="polite">
             {items.map((item) => (
               <li key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium break-all">{item.file.name}</p>
-                  {item.message && <p className="text-sm text-bad">{item.message}</p>}
+                  <p className="font-medium">
+                    <FileName name={item.file.name} />
+                  </p>
+                  {item.message && <p className="mt-0.5 pl-5.5 text-sm text-bad">{item.message}</p>}
                 </div>
                 <span
-                  className={`text-sm ${item.state === "failed" ? "text-bad" : item.state === "ingested" ? "text-accent" : "text-soft"}`}
+                  className={`rounded-full px-3 py-1 text-sm ${item.state === "failed" ? "bg-bad-tint text-bad" : item.state === "ingested" ? "bg-tint text-accent" : "text-soft"}`}
                 >
                   {LABELS[item.state]}
                 </span>
@@ -126,9 +128,9 @@ export function UploadPage() {
                       setItems((current) => current.filter((other) => other.id !== item.id))
                     }
                     disabled={busy}
-                    className="text-sm text-soft hover:text-ink disabled:opacity-50"
+                    className="rounded-lg p-1.5 text-soft hover:text-ink disabled:opacity-50"
                   >
-                    Clear
+                    <X className="size-4" aria-hidden />
                   </button>
                 )}
               </li>
