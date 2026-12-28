@@ -1,8 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import { Search } from "lucide-react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, type SearchResult } from "../api";
 import { useAuth } from "../auth";
-import { Button, ErrorNote, inputClass, PageTitle } from "../ui";
+import { MarkdownText } from "../MarkdownText";
+import { Button, cardClass, ErrorNote, FileName, inputClass, PageTitle } from "../ui";
 
 export function SearchPage() {
   const { isSuperAdmin } = useAuth();
@@ -32,17 +35,23 @@ export function SearchPage() {
           else setParams({ q: next });
         }}
       >
-        <input
-          key={query}
-          name="q"
-          type="search"
-          aria-label="Search documents"
-          placeholder="How many days of annual leave do I get?"
-          defaultValue={query}
-          maxLength={2000}
-          autoFocus
-          className={inputClass}
-        />
+        <div className="relative min-w-0 flex-1">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-soft"
+            aria-hidden
+          />
+          <input
+            key={query}
+            name="q"
+            type="search"
+            aria-label="Search documents"
+            placeholder="Try a topic, such as parental leave"
+            defaultValue={query}
+            maxLength={2000}
+            autoFocus
+            className={`${inputClass} pl-11`}
+          />
+        </div>
         <Button type="submit" disabled={search.isFetching}>
           Search
         </Button>
@@ -91,15 +100,31 @@ function matchType(result: SearchResult) {
 const score = (value: number | null) => (value === null ? "Not matched" : value.toFixed(4));
 
 function ResultCard({ result }: { result: SearchResult }) {
+  const isLong = result.word_count > 60;
+  const [collapsed, setCollapsed] = useState(isLong);
   return (
-    <li className="rounded-lg border border-line bg-panel p-4">
+    <li className={`${cardClass} p-5`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h2 className="font-semibold break-all">{result.filename}</h2>
+        <h2 className="min-w-0 font-semibold">
+          <FileName name={result.filename} />
+        </h2>
         <p className="text-sm text-soft">{matchType(result)}</p>
       </div>
-      <p className="mt-2 max-w-prose leading-relaxed break-words whitespace-pre-wrap">
-        {result.content}
-      </p>
+      <div className={`relative mt-3 ${collapsed ? "max-h-52 overflow-hidden" : ""}`}>
+        <MarkdownText text={result.content} />
+        {collapsed && (
+          <div className="absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-panel to-transparent" />
+        )}
+      </div>
+      {isLong && (
+        <button
+          onClick={() => setCollapsed(!collapsed)}
+          aria-expanded={!collapsed}
+          className="mt-2 py-1 text-sm font-medium text-accent hover:underline"
+        >
+          {collapsed ? "Show full passage" : "Show less"}
+        </button>
+      )}
       <details className="mt-3 text-sm text-soft">
         <summary className="w-fit cursor-pointer">Details</summary>
         <dl className="mt-2 grid w-fit grid-cols-[auto_auto] gap-x-6 gap-y-1 tabular-nums">

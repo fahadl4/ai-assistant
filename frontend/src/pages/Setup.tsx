@@ -36,7 +36,7 @@ export function SetupPage() {
   if (status !== "signed-out") return <Navigate to="/" replace />;
 
   return (
-    <main className="mx-auto max-w-sm px-4 py-16">
+    <>
       <PageTitle title="Create the first admin">
         This works once, before any other account exists.
       </PageTitle>
@@ -74,6 +74,6 @@ export function SetupPage() {
           Back to sign in
         </Link>
       </p>
-    </main>
+    </>
   );
 }

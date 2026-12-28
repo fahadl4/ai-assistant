@@ -88,9 +88,7 @@ function errorMessage(body: unknown, status: number): string {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
-    return detail
-      .map((d) => `${d.loc?.at(-1) ?? "input"}: ${d.msg}`)
-      .join("; ");
+    return detail.map((d) => `${d.loc?.at(-1) ?? "input"}: ${d.msg}`).join("; ");
   }
   return status >= 500
     ? "The server couldn't complete this request. Check that the API is running, then try again."
@@ -142,8 +140,7 @@ export const api = {
     password: string;
     role_id: number;
   }) => post<User>("/users/new-user", data),
-  permissions: (userId: number) =>
-    request<Permission[]>(`/users/${userId}/permissions`),
+  permissions: (userId: number) => request<Permission[]>(`/users/${userId}/permissions`),
   setPermissions: (
     userId: number,
     permissions: { permission_key: string; is_enabled: boolean }[],
@@ -165,10 +162,10 @@ export const api = {
   upload: async (file: File) => {
     const form = new FormData();
     form.append("files", file);
-    const response = await request<{ results: UploadResult[] }>(
-      "/documents/upload",
-      { method: "POST", body: form },
-    );
+    const response = await request<{ results: UploadResult[] }>("/documents/upload", {
+      method: "POST",
+      body: form,
+    });
     return response.results[0];
   },
 };

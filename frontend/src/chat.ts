@@ -19,8 +19,7 @@ type Send = {
   afterId: number;
 };
 
-export const useConversations = () =>
-  useQuery({ queryKey: listKey, queryFn: api.conversations });
+export const useConversations = () => useQuery({ queryKey: listKey, queryFn: api.conversations });
 
 export const useConversation = (id: number | null) =>
   useQuery({

@@ -3,9 +3,9 @@ import remarkGfm from "remark-gfm";
 
 // Links and images are dropped: text inside a document can influence the model,
 // and an image URL would be requested as soon as the answer appears.
-export function Answer({ text }: { text: string }) {
+export function MarkdownText({ text }: { text: string }) {
   return (
-    <div className="answer max-w-prose">
+    <div className="prose-text max-w-prose">
       <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["a", "img"]} unwrapDisallowed>
         {text}
       </Markdown>

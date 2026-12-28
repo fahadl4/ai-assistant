@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { UserPlus } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, type Permission } from "../api";
 import { useAuth } from "../auth";
-import { Button, ErrorNote, Field, inputClass, Note, PageTitle } from "../ui";
+import { Avatar, Button, cardClass, ErrorNote, Field, inputClass, Note, PageTitle } from "../ui";
 import {
   ADMIN_ROLE_ID,
   findUserIds,
@@ -24,6 +25,14 @@ export function UsersPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = users.find((user) => user.user_id === selectedId);
   const canEdit = can("manage_permissions");
+  const canCreate = can("manage_users");
+  const panel = useRef<HTMLDivElement>(null);
+  const [created, setCreated] = useState<KnownUser | null>(null);
+
+  // On phones the panel sits below the list, so bring it into view.
+  useEffect(() => {
+    if (selectedId !== null) panel.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedId]);
 
   function remember(added: KnownUser[]) {
     // Re-read first so another tab's additions aren't lost.
@@ -44,69 +53,82 @@ export function UsersPage() {
           ? "Create accounts and choose what each person can do."
           : "Create accounts. Someone who can change permissions must then grant access."}
       </PageTitle>
-      <div className="grid items-start gap-8 md:grid-cols-2">
-        <div className="space-y-8">
-          <section>
-            <div className="mb-3 flex items-center justify-between gap-4">
-              <h2 className="text-lg font-semibold">People</h2>
-              {canEdit && (
-                <Button secondary disabled={find.isPending} onClick={() => find.mutate()}>
-                  {find.isPending ? "Looking…" : "Find existing users"}
-                </Button>
-              )}
-            </div>
-            {find.isError && <ErrorNote>{find.error.message}</ErrorNote>}
-            {users.length === 0 ? (
-              <p className="text-soft">
-                {find.isSuccess ? "No other users found." : "No users on this device yet."}
-              </p>
-            ) : (
-              <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
-                {users.map((user) => {
-                  const details = (
-                    <>
-                      <span className="block font-medium break-words">{displayName(user)}</span>
-                      <span className="block text-sm break-all text-soft">
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <section>
+          <div className="mb-3 flex min-h-11 items-center justify-between gap-4">
+            <h2 className="text-lg font-semibold">People</h2>
+            {canEdit && canCreate && selected && (
+              <Button look="secondary" onClick={() => setSelectedId(null)}>
+                <UserPlus className="size-4" aria-hidden />
+                Add user
+              </Button>
+            )}
+          </div>
+          {users.length === 0 ? (
+            <p className="text-soft">
+              {find.isSuccess ? "No other users found." : "No users on this device yet."}
+            </p>
+          ) : (
+            <ul className={`divide-y divide-line overflow-hidden ${cardClass}`}>
+              {users.map((user) => (
+                <li key={user.user_id}>
+                  <button
+                    disabled={!canEdit}
+                    aria-pressed={canEdit ? user.user_id === selectedId : undefined}
+                    onClick={() => {
+                      setCreated(null);
+                      setSelectedId(user.user_id);
+                    }}
+                    className={`flex w-full items-center gap-3 px-4 py-3 text-left -outline-offset-2 ${user.user_id === selectedId ? "bg-tint" : canEdit ? "hover:bg-page" : ""}`}
+                  >
+                    <Avatar name={displayName(user)} className="bg-side text-side-ink" />
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{displayName(user)}</span>
+                      <span className="block truncate text-sm text-soft">
                         {user.user_email
-                          ? `${user.user_email}, ${roleTitle(user.role_id!)}`
+                          ? `${roleTitle(user.role_id!)}, ${user.user_email}`
                           : "Name not available"}
                       </span>
-                    </>
-                  );
-                  return (
-                    <li key={user.user_id}>
-                      {canEdit ? (
-                        <button
-                          aria-pressed={user.user_id === selectedId}
-                          onClick={() => setSelectedId(user.user_id)}
-                          className={`w-full px-4 py-3 text-left ${user.user_id === selectedId ? "bg-tint" : "hover:bg-page"}`}
-                        >
-                          {details}
-                        </button>
-                      ) : (
-                        <div className="px-4 py-3">{details}</div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <p className="mt-2 text-sm text-soft">
-              Names appear only for accounts created in this browser.
-            </p>
-          </section>
-          {selected && canEdit && (
-            <PermissionEditor key={selected.user_id} user={selected} />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-sm text-soft">
+            Names appear only for accounts created in this browser.
+          </p>
+          {canEdit && (
+            <button
+              disabled={find.isPending}
+              onClick={() => find.mutate()}
+              className="mt-1 py-1 text-sm font-medium text-accent hover:underline disabled:opacity-50"
+            >
+              {find.isPending ? "Looking…" : "Find existing users"}
+            </button>
+          )}
+          {find.isError && <ErrorNote>{find.error.message}</ErrorNote>}
+        </section>
+
+        <div ref={panel} className={`scroll-m-20 ${cardClass} p-5 md:p-6`}>
+          {selected && canEdit ? (
+            <PermissionEditor
+              key={selected.user_id}
+              user={selected}
+              isNew={created?.user_id === selected.user_id}
+            />
+          ) : canCreate ? (
+            <CreateUser
+              onCreated={(user) => {
+                remember([user]);
+                setCreated(user);
+                setSelectedId(user.user_id);
+              }}
+            />
+          ) : (
+            <p className="text-soft">Choose a person to see their permissions.</p>
           )}
         </div>
-        {can("manage_users") && (
-          <CreateUser
-            onCreated={(user) => {
-              remember([user]);
-              setSelectedId(user.user_id);
-            }}
-          />
-        )}
       </div>
     </>
   );
@@ -134,8 +156,8 @@ function CreateUser({ onCreated }: { onCreated: (user: KnownUser) => void }) {
   });
 
   return (
-    <section className="rounded-lg border border-line bg-panel p-4">
-      <h2 className="mb-3 text-lg font-semibold">Create user</h2>
+    <section>
+      <h2 className="mb-4 text-lg font-semibold">Add a user</h2>
       <form
         ref={formRef}
         className="space-y-4"
@@ -176,7 +198,9 @@ function CreateUser({ onCreated }: { onCreated: (user: KnownUser) => void }) {
           </p>
         </div>
         {create.isError && <ErrorNote>{create.error.message}</ErrorNote>}
-        {create.isSuccess && <Note>Created {create.data.user_name}. New accounts start without permissions.</Note>}
+        {create.isSuccess && (
+          <Note>Created {create.data.user_name}. New accounts start without permissions.</Note>
+        )}
         <Button type="submit" disabled={create.isPending || rolesMismatch}>
           {create.isPending ? "Creating…" : "Create user"}
         </Button>
@@ -185,7 +209,7 @@ function CreateUser({ onCreated }: { onCreated: (user: KnownUser) => void }) {
   );
 }
 
-function PermissionEditor({ user }: { user: KnownUser }) {
+function PermissionEditor({ user, isNew }: { user: KnownUser; isNew: boolean }) {
   const queryClient = useQueryClient();
   const queryKey = ["permissions", user.user_id];
   const [changes, setChanges] = useState<Record<string, boolean>>({});
@@ -215,9 +239,20 @@ function PermissionEditor({ user }: { user: KnownUser }) {
       .map((p) => ({ key: p.permission_key, label: p.permission_key })),
   ];
 
+  const isView = (row: { key: string }) => row.key.startsWith("view_");
+  const groups = [
+    { title: "Documents they can find", rows: rows.filter(isView) },
+    { title: "Things they can manage", rows: rows.filter((row) => !isView(row)) },
+  ];
+
   return (
     <section>
-      <h2 className="mb-3 text-lg font-semibold">Permissions for {displayName(user)}</h2>
+      <h2 className="mb-4 text-lg font-semibold">What {displayName(user)} can do</h2>
+      {isNew && !save.isSuccess && (
+        <div className="mb-4">
+          <Note>Created {displayName(user)}. New accounts start without permissions.</Note>
+        </div>
+      )}
       {current.isPending && <p className="text-soft">Loading permissions…</p>}
       {current.isError && (
         <ErrorNote>
@@ -233,23 +268,29 @@ function PermissionEditor({ user }: { user: KnownUser }) {
             save.mutate();
           }}
         >
-          <fieldset disabled={save.isPending} className="space-y-1">
-            <legend className="sr-only">Permissions</legend>
-            {rows.map((row) => (
-              <label key={row.key} className="flex items-center gap-3 py-1.5">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-accent"
-                  checked={changes[row.key] ?? enabled(row.key)}
-                  onChange={(event) => {
-                    save.reset();
-                    setChanges({ ...changes, [row.key]: event.target.checked });
-                  }}
-                />
-                {row.label}
-              </label>
+          <div className="space-y-6">
+            {groups.map((group) => (
+              <fieldset key={group.title} disabled={save.isPending}>
+                <legend className="mb-1 text-sm text-soft">{group.title}</legend>
+                <div className="divide-y divide-line">
+                  {group.rows.map((row) => (
+                    <label key={row.key} className="flex items-center justify-between gap-4 py-3">
+                      {row.label}
+                      <input
+                        type="checkbox"
+                        className="size-5 shrink-0 accent-accent"
+                        checked={changes[row.key] ?? enabled(row.key)}
+                        onChange={(event) => {
+                          save.reset();
+                          setChanges({ ...changes, [row.key]: event.target.checked });
+                        }}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
             ))}
-          </fieldset>
+          </div>
           <div className="mt-4 space-y-3">
             {save.isError && <ErrorNote>{save.error.message}</ErrorNote>}
             {save.isSuccess && <Note>Permissions saved.</Note>}
