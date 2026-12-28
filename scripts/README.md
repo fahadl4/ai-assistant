@@ -16,6 +16,15 @@ It doesn't take away extra permissions you granted.
 If the database has no users, it also creates the super admin `admin@example.com`. Otherwise it uses
 the existing super admin.
 
+To add only the documents, without creating any accounts:
+
+```sh
+uv run python -m scripts.seed_demo --documents-only
+```
+
+This needs an existing super admin, who is recorded as the uploader. Give your own users the
+permissions below to let them find the documents.
+
 ## Who can find what
 
 | Account | General (6) | HR (2) | Salary bands | Payroll | Credentials | Relocation draft |
