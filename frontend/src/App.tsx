@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { Navigate, NavLink, Outlet, Route, Routes, useLocation } from "react-router";
 import { useAuth } from "./auth";
-import { AskPage } from "./pages/Ask";
+import { ChatPage } from "./pages/Chat";
 import { LoginPage } from "./pages/Login";
+import { SearchPage } from "./pages/Search";
 import { SetupPage } from "./pages/Setup";
 import { UploadPage } from "./pages/Upload";
 import { UsersPage } from "./pages/Users";
@@ -14,7 +15,9 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/setup" element={<SetupPage />} />
       <Route element={<Shell />}>
-        <Route index element={<AskPage />} />
+        <Route index element={<Navigate to="/chat" replace />} />
+        <Route path="/chat/:id?" element={<ChatPage />} />
+        <Route path="/search" element={<SearchPage />} />
         <Route
           path="/documents/upload"
           element={
@@ -74,7 +77,8 @@ function Shell() {
   }
 
   const links = [
-    { to: "/", label: "Ask", show: true },
+    { to: "/chat", label: "Chat", show: true },
+    { to: "/search", label: "Search", show: true },
     { to: "/documents/upload", label: "Upload", show: can("manage_documents") },
     {
       to: "/admin/users",
@@ -94,7 +98,6 @@ function Shell() {
                 <NavLink
                   key={link.to}
                   to={link.to}
-                  end
                   className={({ isActive }) =>
                     `rounded-md px-3 py-2 font-medium ${isActive ? "bg-tint" : "text-soft hover:text-ink"}`
                   }

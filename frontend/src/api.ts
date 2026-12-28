@@ -30,9 +30,26 @@ export type SearchResponse = {
   results: SearchResult[];
 };
 
-export type AskResponse = {
-  question: string;
-  answer: string;
+export type Conversation = {
+  conversation_id: number;
+  title: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Message = {
+  message_id: number;
+  conversation_id: number;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+};
+
+export type ConversationDetail = Conversation & { messages: Message[] };
+
+export type ChatReply = {
+  user_message: Message;
+  assistant_message: Message;
   // Every file the search returned, not only the ones the answer relied on.
   sources: string[];
 };
@@ -137,12 +154,14 @@ export const api = {
       body: JSON.stringify({ query }),
       signal,
     }),
-  ask: (question: string, signal?: AbortSignal) =>
-    request<AskResponse>("/rag/ask", {
-      method: "POST",
-      body: JSON.stringify({ question }),
-      signal,
-    }),
+  conversations: () => request<Conversation[]>("/conversations"),
+  conversation: (id: number, signal?: AbortSignal) =>
+    request<ConversationDetail>(`/conversations/${id}`, { signal }),
+  createConversation: (question: string) => post<Conversation>("/conversations", { question }),
+  sendMessage: (id: number, content: string) =>
+    post<ChatReply>(`/conversations/${id}/messages`, { content }),
+  deleteConversation: (id: number) =>
+    request<unknown>(`/conversations/${id}`, { method: "DELETE" }),
   upload: async (file: File) => {
     const form = new FormData();
     form.append("files", file);

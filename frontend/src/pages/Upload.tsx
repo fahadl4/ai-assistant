@@ -67,7 +67,6 @@ export function UploadPage() {
     }
     setBusy(false);
     void queryClient.invalidateQueries({ queryKey: ["search"] });
-    void queryClient.invalidateQueries({ queryKey: ["ask"] });
   }
 
   return (
