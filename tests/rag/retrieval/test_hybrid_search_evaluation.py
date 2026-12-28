@@ -5,6 +5,11 @@ from app.rag.retrieval.hybrid_search import hybrid_search
 
 EVALUATION_CASES = [
     {
+        "query": "What are the rules for working remotely?",
+        "expected_filenames": {"remote-work-policy.md"},
+    },
+    {
+        
         "query": "What is the annual leave entitlement?",
         "expected_chunk_ids": {36, 37},
     },

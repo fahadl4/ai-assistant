@@ -5,8 +5,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import get_current_user
 from app.db.database import get_db
 from app.models.user import User
+from app.rag.llm.answer_service import generate_rag_answer
 from app.rag.retrieval.hybrid_search import hybrid_search
 from app.schemas.rag import (
+    RAGAskRequest,
+    RAGAskResponse,
     RAGSearchRequest,
     RAGSearchResponse,
     RAGSearchResult,
@@ -54,4 +57,23 @@ async def search_documents(
         query=request.query,
         total_results=len(formatted_results),
         results=formatted_results,
+    )
+
+@router.post("/ask", response_model=RAGAskResponse)
+async def ask_question(
+    request: RAGAskRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await generate_rag_answer(
+        db=db,
+        question=request.question,
+        user_id=current_user.user_id,
+        is_super_admin=current_user.is_super_admin,
+    )
+
+    return RAGAskResponse(
+        question=request.question,
+        answer=result["answer"],
+        sources=result["sources"],
     )

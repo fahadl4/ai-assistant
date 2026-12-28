@@ -27,3 +27,17 @@ class RAGSearchResponse(BaseModel):
     query: str
     total_results: int
     results: list[RAGSearchResult]
+
+
+class RAGAskRequest(BaseModel):
+    question: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="The employee's question.",
+    )
+
+
+class RAGAskResponse(BaseModel):
+    question: str
+    answer: str
+    sources: list[str]
