@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+}
+
+@theme {
+  --color-page: light-dark(#f5f7f6, #121715);
+  --color-panel: light-dark(#ffffff, #1b2220);
+  --color-line: light-dark(#d9e0dd, #323c38);
+  --color-ink: light-dark(#17211d, #e7eeeb);
+  --color-soft: light-dark(#55645e, #9dada6);
+  --color-accent: light-dark(#0f6b52, #5cc9a5);
+  --color-on-accent: light-dark(#ffffff, #0c1f18);
+  --color-tint: light-dark(#e3f1ec, #1f3a31);
+  --color-bad: light-dark(#a82a22, #f29a92);
+  --color-bad-tint: light-dark(#fbeae8, #3d2220);
+}
+
+@layer base {
+  body {
+    @apply bg-page text-ink antialiased;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
