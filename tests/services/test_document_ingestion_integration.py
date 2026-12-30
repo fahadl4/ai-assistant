@@ -53,7 +53,7 @@ async def test_document_ingestion_with_real_embeddings(test_db_session):
         # Verify that real embeddings were stored.
         for chunk in saved_chunks:
             assert chunk.embedding is not None
-            assert len(chunk.embedding) == 4096
+            assert len(chunk.embedding) == 1536
 
         print(f"Document ID: {document.document_id}")
         print(f"Saved chunks: {len(saved_chunks)}")

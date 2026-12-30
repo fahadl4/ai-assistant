@@ -5,6 +5,7 @@ from app.models.user import User
 from app.rag.llm.answer_service import generate_rag_answer
 from app.services.conversation_service import get_user_conversation
 from app.services.message_service import (
+    completed_history,
     get_conversation_messages,
     save_message,
 )
@@ -42,7 +43,7 @@ async def send_message(
     if conversation is None:
         return None
 
-    # Retrieve previous completed conversation messages.
+    # Retrieve previous conversation messages.
     # This happens before saving the current user message.
     conversation_history = await get_conversation_messages(
         db=db,
@@ -69,7 +70,9 @@ async def send_message(
         question=content.strip(),
         user_id=current_user.user_id,
         is_super_admin=current_user.is_super_admin,
-        conversation_history=conversation_history or [],
+        conversation_history=completed_history(
+            conversation_history or []
+        ),
     )
 
     # Do not save an empty assistant response.

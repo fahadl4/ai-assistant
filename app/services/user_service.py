@@ -162,7 +162,23 @@ async def login_user(
 async def create_new_user(
     db: AsyncSession,
     user_data: UserRegistration,
+    current_user: User,
 ):
+    # Creating a user and choosing their permissions are separate rights.
+    # Without this check, manage_users alone could grant any permission.
+    if user_data.permission_keys and not current_user.is_super_admin:
+        has_access = await has_permission(
+            db,
+            current_user.user_id,
+            "manage_permissions",
+        )
+
+        if not has_access:
+            raise HTTPException(
+                status_code=403,
+                detail="You are not authorized to assign permissions.",
+            )
+
     try:
         # ---------- Validate Role ----------
 

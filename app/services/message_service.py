@@ -66,16 +66,12 @@ async def get_conversation_messages(
     current_user: User,
 ) -> list[Message] | None:
     """
-    Retrieve the last 20 messages from completed exchanges.
-
-    Messages are returned oldest first.
-
-    Unanswered user messages are excluded.
+    Retrieve all active messages, oldest first.
 
     Deleted messages and inaccessible conversations are excluded.
 
     Returns:
-        list[Message]: Completed conversation history.
+        list[Message]: Active messages in chronological order.
         None: If the conversation does not exist, is deleted,
               or belongs to another user.
     """
@@ -108,7 +104,16 @@ async def get_conversation_messages(
         )
     )
 
-    messages = list(message_result.scalars().all())
+    return list(message_result.scalars().all())
+
+
+def completed_history(messages: list[Message]) -> list[Message]:
+    """
+    Select the messages to send to the LLM as conversation history.
+
+    Returns the last 20 messages from completed exchanges, oldest
+    first. Unanswered user messages are excluded.
+    """
 
     # Identify completed user/assistant exchanges.
     completed_messages = []

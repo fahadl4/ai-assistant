@@ -59,24 +59,26 @@ async def get_specific_user_permissions(
 @router.post(
     "/new-user",
     response_model=UserResponse,
-    dependencies=[
-        Depends(require_permission("manage_users"))
-    ],
 )
 async def new_user(
     user_data: UserRegistration,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(
+        require_permission("manage_users")
+    ),
 ):
     """
     Create a new user with selected permissions.
 
     Only Super Admin or users with manage_users
-    can create new user accounts.
+    can create new user accounts. Selecting permissions
+    also requires manage_permissions.
     """
 
     return await create_new_user(
         db,
         user_data,
+        current_user,
     )
 
 
