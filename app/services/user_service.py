@@ -156,6 +156,40 @@ async def login_user(
 
 
 # ============================================================
+# Limit Which Permissions a User Can Give Out
+# ============================================================
+
+async def check_can_grant(
+    db: AsyncSession,
+    current_user: User,
+    permission_keys: list[str],
+):
+    """
+    Only allow granting permissions the current user has themselves.
+
+    Otherwise they could give a second account more access than
+    their own. Super Admin can grant everything.
+    """
+
+    if current_user.is_super_admin:
+        return
+
+    for permission_key in permission_keys:
+        if not await has_permission(
+            db,
+            current_user.user_id,
+            permission_key,
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "You can only give permissions you have yourself. "
+                    f"You don't have '{permission_key}'."
+                ),
+            )
+
+
+# ============================================================
 # Create New User with Permissions
 # ============================================================
 
@@ -178,6 +212,12 @@ async def create_new_user(
                 status_code=403,
                 detail="You are not authorized to assign permissions.",
             )
+
+        await check_can_grant(
+            db,
+            current_user,
+            user_data.permission_keys,
+        )
 
     try:
         # ---------- Validate Role ----------
@@ -376,6 +416,17 @@ async def assign_permissions_to_user(
                 status_code=403,
                 detail="You are not authorized to assign permissions.",
             )
+
+    # Removing a permission is always allowed; only granting is limited.
+    await check_can_grant(
+        db,
+        current_user,
+        [
+            permission.permission_key
+            for permission in update_permissions.permissions
+            if permission.is_enabled
+        ],
+    )
 
     try:
         # Process every permission in the request.

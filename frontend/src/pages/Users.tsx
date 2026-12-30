@@ -212,6 +212,7 @@ function CreateUser({ onCreated }: { onCreated: (user: KnownUser) => void }) {
 function PermissionEditor({ user, isNew }: { user: KnownUser; isNew: boolean }) {
   const queryClient = useQueryClient();
   const queryKey = ["permissions", user.user_id];
+  const { can, isSuperAdmin } = useAuth();
   const [changes, setChanges] = useState<Record<string, boolean>>({});
 
   const current = useQuery({ queryKey, queryFn: () => api.permissions(user.user_id) });
@@ -268,17 +269,26 @@ function PermissionEditor({ user, isNew }: { user: KnownUser; isNew: boolean }) 
             save.mutate();
           }}
         >
+          {!isSuperAdmin && (
+            <p className="mb-4 text-sm text-soft">
+              You can only give permissions you have yourself. You can remove any permission.
+            </p>
+          )}
           <div className="space-y-6">
             {groups.map((group) => (
               <fieldset key={group.title} disabled={save.isPending}>
                 <legend className="mb-1 text-sm text-soft">{group.title}</legend>
                 <div className="divide-y divide-line">
                   {group.rows.map((row) => (
-                    <label key={row.key} className="flex items-center justify-between gap-4 py-3">
+                    <label
+                      key={row.key}
+                      className="flex items-center justify-between gap-4 py-3 has-disabled:text-soft"
+                    >
                       {row.label}
                       <input
                         type="checkbox"
                         className="size-5 shrink-0 accent-accent"
+                        disabled={!can(row.key) && !enabled(row.key)}
                         checked={changes[row.key] ?? enabled(row.key)}
                         onChange={(event) => {
                           save.reset();

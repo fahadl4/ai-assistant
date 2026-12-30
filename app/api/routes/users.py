@@ -72,7 +72,8 @@ async def new_user(
 
     Only Super Admin or users with manage_users
     can create new user accounts. Selecting permissions
-    also requires manage_permissions.
+    also requires manage_permissions, and only permissions
+    the current user has can be selected.
     """
 
     return await create_new_user(
@@ -100,7 +101,8 @@ async def assign_permissions(
     Assign, enable, or disable permissions for an existing user.
 
     Only Super Admin or users with manage_permissions
-    can change another user's permissions.
+    can change another user's permissions. Except for Super Admin,
+    they can only enable permissions they have themselves.
     """
 
     return await assign_permissions_to_user(
