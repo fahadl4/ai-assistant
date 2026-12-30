@@ -2,7 +2,6 @@ import { ArrowUp, FileText, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError } from "../api";
-import { useAuth } from "../auth";
 import {
   buildThread,
   useConversation,
@@ -215,18 +214,9 @@ function Conversation({ id }: { id: number }) {
 }
 
 function Sources({ messageId }: { messageId: number }) {
-  const { isSuperAdmin } = useAuth();
   const sources = useSources(messageId);
-  if (!sources) return null;
-  if (sources.length === 0) {
-    return (
-      <p className="mt-3 text-sm text-soft">
-        {isSuperAdmin
-          ? "No searchable documents have been uploaded yet."
-          : "No documents are shared with you yet. Ask an administrator for access."}
-      </p>
-    );
-  }
+  // Empty when the reply didn't need a search, such as "You're welcome".
+  if (!sources?.length) return null;
   return (
     <div className="mt-4 text-sm text-soft">
       <p className="mb-2">Documents checked</p>

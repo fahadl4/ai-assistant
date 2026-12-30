@@ -23,6 +23,8 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
+    # The VECTOR type needs this. 43f3bc065286 also enables it, but runs later.
+    op.execute("CREATE EXTENSION IF NOT EXISTS vector")
     op.add_column(
         "document_chunks",
         sa.Column("embedding", VECTOR(dim=4096), nullable=True),

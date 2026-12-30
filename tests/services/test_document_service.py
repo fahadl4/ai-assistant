@@ -24,12 +24,12 @@ def create_mock_db():
 @pytest.fixture
 def mock_embeddings(monkeypatch):
     async def fake_generate_embeddings(texts):
-        return [[0.1] * 4096 for _ in texts]
+        return [[0.1] * 1536 for _ in texts]
 
     mock = AsyncMock(side_effect=fake_generate_embeddings)
 
     monkeypatch.setattr(
-        "app.services.document_service.generate_embeddings",
+        "app.rag.ingestion.ingest_document.generate_embeddings",
         mock,
     )
 
@@ -51,9 +51,11 @@ async def test_ingest_document(mock_embeddings):
     assert isinstance(result, Document)
 
     db.add.assert_called_once()
-    db.flush.assert_awaited_once()
     db.add_all.assert_called_once()
-    db.commit.assert_awaited_once()
+    assert db.flush.await_count == 2
+
+    # The upload service owns the transaction.
+    db.commit.assert_not_awaited()
 
     mock_embeddings.assert_awaited_once()
 
@@ -64,24 +66,7 @@ async def test_ingest_document(mock_embeddings):
     for chunk in saved_chunks:
         assert isinstance(chunk, DocumentChunk)
         assert chunk.embedding is not None
-        assert len(chunk.embedding) == 4096
-
-
-@pytest.mark.anyio
-async def test_ingest_document_rolls_back_on_commit_failure(mock_embeddings):
-    db = create_mock_db()
-    db.commit.side_effect = Exception("Commit failed")
-
-    with pytest.raises(Exception, match="Commit failed"):
-        await ingest_document(
-            db=db,
-            title="Employee Handbook",
-            original_filename="handbook.md",
-            markdown_content="# Employee Handbook\n\nCompany policies.",
-            uploaded_by=1,
-        )
-
-    db.rollback.assert_awaited_once()
+        assert len(chunk.embedding) == 1536
 
 
 @pytest.mark.anyio
@@ -105,7 +90,7 @@ async def test_ingest_document_rejects_empty_markdown():
 
 
 @pytest.mark.anyio
-async def test_ingest_document_rolls_back_on_flush_failure(mock_embeddings):
+async def test_ingest_document_raises_on_flush_failure(mock_embeddings):
     db = create_mock_db()
     db.flush.side_effect = Exception("Flush failed")
 
@@ -118,7 +103,7 @@ async def test_ingest_document_rolls_back_on_flush_failure(mock_embeddings):
             uploaded_by=1,
         )
 
-    db.rollback.assert_awaited_once()
+    db.rollback.assert_not_awaited()
     db.add_all.assert_not_called()
     db.commit.assert_not_awaited()
 

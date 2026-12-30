@@ -21,18 +21,14 @@ async def validate_document_permissions(
     db: AsyncSession,
     document_permissions: str,
     files: list[UploadFile],
-) -> tuple[list[dict], dict[int, Permission]]:
+) -> list[dict]:
     """
     Validate the permission selections provided for uploaded files.
 
     Each Markdown file must have at least one permission assigned.
 
     Returns:
-        permission_data:
-            Parsed permission information for each uploaded file.
-
-        permissions_by_id:
-            Active Permission records indexed by permission_id.
+        Parsed permission information for each uploaded file.
     """
 
     # Parse the JSON string received from the upload endpoint.
@@ -112,24 +108,16 @@ async def validate_document_permissions(
 
         all_permission_ids.update(permission_ids)
 
-    # Retrieve all selected active permissions from the database.
+    # Find which selected permissions exist and are active.
     result = await db.execute(
-        select(Permission).where(
+        select(Permission.permission_id).where(
             Permission.permission_id.in_(all_permission_ids),
             Permission.deleted_at.is_(None),
         )
     )
 
-    permissions = result.scalars().all()
-
-    # Create a dictionary for quick permission lookup.
-    permissions_by_id = {
-        permission.permission_id: permission
-        for permission in permissions
-    }
-
     # Check whether any submitted IDs are invalid or deleted.
-    missing_ids = all_permission_ids - set(permissions_by_id)
+    missing_ids = all_permission_ids - set(result.scalars().all())
 
     if missing_ids:
         raise HTTPException(
@@ -140,8 +128,7 @@ async def validate_document_permissions(
             },
         )
 
-    # Return the parsed selections and their database records.
-    return permission_data, permissions_by_id
+    return permission_data
 
 
 async def upload_documents(
@@ -165,13 +152,15 @@ async def upload_documents(
     """
 
     # Step 1: Validate all permission selections before processing files.
-    permission_data, permissions_by_id = (
-        await validate_document_permissions(
-            db=db,
-            document_permissions=document_permissions,
-            files=files,
-        )
+    permission_data = await validate_document_permissions(
+        db=db,
+        document_permissions=document_permissions,
+        files=files,
     )
+
+    # A rollback expires current_user, and reading it afterwards fails.
+    # Keep the ID so one failed file doesn't break the files after it.
+    uploaded_by = current_user.user_id
 
     # Store the processing result of each uploaded file.
     results = []
@@ -206,12 +195,6 @@ async def upload_documents(
             # Step 3: Get the permission IDs selected for this specific file.
             permission_ids = permission_data[index]["permission_ids"]
 
-            # Convert permission IDs into their database records.
-            selected_permissions = [
-                permissions_by_id[permission_id]
-                for permission_id in permission_ids
-            ]
-
             # Step 4: Save the original uploaded Markdown file.
             storage_path = await save_original_document(upload_file)
 
@@ -232,7 +215,7 @@ async def upload_documents(
                 title=Path(original_filename).stem,
                 original_filename=original_filename,
                 markdown_content=markdown_content,
-                uploaded_by=current_user.user_id,
+                uploaded_by=uploaded_by,
                 storage_path=storage_path,
             )
 
@@ -243,9 +226,9 @@ async def upload_documents(
             document_permission_records = [
                 DocumentPermission(
                     document_id=document.document_id,
-                    permission_id=permission.permission_id,
+                    permission_id=permission_id,
                 )
-                for permission in selected_permissions
+                for permission_id in permission_ids
             ]
 
             db.add_all(document_permission_records)

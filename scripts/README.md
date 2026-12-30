@@ -38,7 +38,7 @@ permissions below to let them find the documents.
 | `newstarter@example.com` | | | | | | |
 
 Payroll needs both the HR and salary permissions. `it@example.com` can also upload documents,
-create users and change permissions.
+create users and change permissions, but can only give out permissions it has itself.
 
 ## Questions to try
 

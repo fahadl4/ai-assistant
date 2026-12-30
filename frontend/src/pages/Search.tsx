@@ -68,7 +68,7 @@ export function SearchPage() {
                 <p className="mt-1 text-soft">
                   {isSuperAdmin
                     ? "No searchable documents have been uploaded yet."
-                    : "You only see documents shared with your permissions. Newly uploaded documents aren't shared with anyone yet, so only the super admin can find them."}
+                    : "You only see documents shared with your permissions. Ask an administrator for access."}
                 </p>
               </div>
             ) : (
