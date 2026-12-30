@@ -175,38 +175,39 @@ function CreateUser({ onCreated }: { onCreated: (user: KnownUser) => void }) {
             workarounds.ts before creating users.
           </ErrorNote>
         )}
-        <Field label="Name" name="name" maxLength={100} autoComplete="off" />
-        <Field label="Email" name="email" type="email" maxLength={255} autoComplete="off" />
-        <Field
-          label="Temporary password"
-          name="password"
-          type="password"
-          minLength={8}
-          autoComplete="new-password"
-          hint="At least 8 characters. Users can't change it themselves yet."
-        />
-        <div>
-          <label htmlFor={roleId} className="mb-1 block text-sm font-medium">
-            Role
-          </label>
-          <select id={roleId} name="role" defaultValue="2" className={inputClass}>
-            {ROLES.map((role) => (
-              <option key={role.role_id} value={role.role_id}>
-                {role.title}
-              </option>
-            ))}
-          </select>
-          <p className="mt-1 text-sm text-soft">
-            A role is only a label. Access comes from permissions.
-          </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Name" name="name" maxLength={100} autoComplete="off" />
+          <Field label="Email" name="email" type="email" maxLength={255} autoComplete="off" />
+          <Field
+            label="Temporary password"
+            name="password"
+            type="password"
+            minLength={8}
+            autoComplete="new-password"
+            hint="At least 8 characters. They can't change it yet."
+          />
+          <div>
+            <label htmlFor={roleId} className="mb-1 block text-sm font-medium">
+              Role
+            </label>
+            <select id={roleId} name="role" defaultValue="2" className={inputClass}>
+              {ROLES.map((role) => (
+                <option key={role.role_id} value={role.role_id}>
+                  {role.title}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-sm text-soft">Only a label. Access comes from permissions.</p>
+          </div>
         </div>
         {can("manage_permissions") && (
           <div className="border-t border-line pt-4">
-            <h3 className="font-medium">Permissions</h3>
-            <p className="mt-1 mb-4 text-sm text-soft">
-              {!isSuperAdmin && "You can only give permissions you have yourself. "}
-              Without any, they can sign in but won't find documents.
-            </p>
+            <h3 className="mb-2 font-medium">Permissions (optional)</h3>
+            {!isSuperAdmin && (
+              <p className="mb-2 text-sm text-soft">
+                You can only give permissions you have yourself.
+              </p>
+            )}
             <PermissionCheckboxes
               rows={PERMISSIONS}
               disabled={create.isPending}
@@ -221,9 +222,7 @@ function CreateUser({ onCreated }: { onCreated: (user: KnownUser) => void }) {
           </div>
         )}
         {create.isError && <ErrorNote>{create.error.message}</ErrorNote>}
-        {create.isSuccess && (
-          <Note>Created {create.data.user_name} without permissions.</Note>
-        )}
+        {create.isSuccess && <Note>Created {create.data.user_name} without permissions.</Note>}
         <Button type="submit" disabled={create.isPending || rolesMismatch}>
           {create.isPending ? "Creating…" : "Create user"}
         </Button>
@@ -233,6 +232,10 @@ function CreateUser({ onCreated }: { onCreated: (user: KnownUser) => void }) {
 }
 
 type PermissionRow = { key: string; label: string };
+
+// The group heading already says these are documents they can view.
+const shortLabel = (label: string) =>
+  label.replace(/^View (.)/, (_, first: string) => first.toUpperCase());
 
 function PermissionCheckboxes({
   rows,
@@ -254,17 +257,16 @@ function PermissionCheckboxes({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       {groups.map((group) => (
         <fieldset key={group.title} disabled={disabled}>
           <legend className="mb-1 text-sm text-soft">{group.title}</legend>
-          <div className="divide-y divide-line">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-x-4">
             {group.rows.map((row) => (
               <label
                 key={row.key}
-                className="flex items-center justify-between gap-4 py-3 has-disabled:text-soft"
+                className="flex items-center gap-2.5 py-1.5 text-sm has-disabled:text-soft"
               >
-                {row.label}
                 <input
                   type="checkbox"
                   className="size-5 shrink-0 accent-accent"
@@ -272,6 +274,7 @@ function PermissionCheckboxes({
                   checked={isChecked(row.key)}
                   onChange={(event) => onChange(row.key, event.target.checked)}
                 />
+                {shortLabel(row.label)}
               </label>
             ))}
           </div>
