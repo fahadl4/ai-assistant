@@ -14,7 +14,7 @@ export function Shell() {
   useEffect(() => setMenuOpen(false), [location]);
 
   if (status === "signed-out") {
-    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+    return <Navigate to="/login" replace/>;
   }
   if (status === "loading") {
     return <p className="grid min-h-dvh place-items-center text-soft">Loading your account…</p>;

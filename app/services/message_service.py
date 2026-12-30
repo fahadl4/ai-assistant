@@ -45,7 +45,7 @@ async def save_message(
         content=content,
     )
 
-    # Add the message to the database session.
+    # Add the new message to the database session.
     db.add(message)
 
     # Update the conversation's last-updated timestamp.
@@ -54,7 +54,7 @@ async def save_message(
     # Save the message and conversation timestamp together.
     await db.commit()
 
-    # Load database-generated values for the message.
+    # Load database-generated values.
     await db.refresh(message)
 
     return message
@@ -66,12 +66,16 @@ async def get_conversation_messages(
     current_user: User,
 ) -> list[Message] | None:
     """
-    Retrieve active messages from a conversation owned by the user.
+    Retrieve the last 20 messages from completed exchanges.
 
-    Deleted conversations and deleted messages are excluded.
+    Messages are returned oldest first.
+
+    Unanswered user messages are excluded.
+
+    Deleted messages and inaccessible conversations are excluded.
 
     Returns:
-        list[Message]: Active messages in chronological order.
+        list[Message]: Completed conversation history.
         None: If the conversation does not exist, is deleted,
               or belongs to another user.
     """
@@ -91,7 +95,7 @@ async def get_conversation_messages(
     if conversation is None:
         return None
 
-    # Retrieve only active messages from this conversation.
+    # Retrieve active messages in chronological order.
     message_result = await db.execute(
         select(Message)
         .where(
@@ -104,5 +108,27 @@ async def get_conversation_messages(
         )
     )
 
-    # Return messages in chronological order.
-    return list(message_result.scalars().all())
+    messages = list(message_result.scalars().all())
+
+    # Identify completed user/assistant exchanges.
+    completed_messages = []
+    pending_user_message = None
+
+    for message in messages:
+
+        if message.role == "user":
+            # Keep the latest unanswered user message pending.
+            pending_user_message = message
+
+        elif message.role == "assistant":  # noqa: SIM102
+            # Include the user message only when an assistant
+            # response exists for it.
+            if pending_user_message is not None:
+                completed_messages.extend(
+                    [pending_user_message, message]
+                )
+
+                pending_user_message = None
+
+    # Return the latest 20 messages, oldest first.
+    return completed_messages[-20:]

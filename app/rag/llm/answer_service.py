@@ -1,68 +1,226 @@
 
+import json
+from typing import Any
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.message import Message
 from app.rag.llm.llm_service import generate_response
-from app.rag.retrieval.hybrid_search import hybrid_search
+from app.rag.llm.prompts import SYSTEM_PROMPT
+from app.rag.retrieval.document_search import document_search
 
 
-async def rewrite_question(
-    question: str,
-    conversation_history: list[Message],
-) -> str:
+# Maximum number of actual document searches.
+MAX_SEARCH_ROUNDS = 3
+
+# Safety limit to prevent repeated invalid or unknown tool calls.
+MAX_TOOL_CALL_ROUNDS = 6
+
+# Maximum number of complete documents returned per search.
+MAX_DOCUMENTS = 3
+
+
+# --------------------------------------------------
+# SEARCH DOCUMENTS TOOL DEFINITION
+# --------------------------------------------------
+
+SEARCH_DOCUMENTS_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "search_documents",
+        "description": (
+            "Search the company's internal documents for information "
+            "relevant to the employee's question. Provide a standalone "
+            "search query. Returns up to three complete authorized documents."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": (
+                        "A standalone question or search query about "
+                        "company policies, procedures, benefits, or systems."
+                    ),
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+TOOLS = [SEARCH_DOCUMENTS_TOOL]
+
+
+# --------------------------------------------------
+# TOOL EXECUTION
+# --------------------------------------------------
+
+async def execute_search_tool(
+    db: AsyncSession,
+    arguments: str,
+    user_id: int,
+    is_super_admin: bool,
+    limit: int = MAX_DOCUMENTS,
+) -> tuple[str, list[str]]:
     """
-    Convert a follow-up question into a standalone question.
+    Execute a search_documents tool call.
 
-    This helps the retrieval system understand questions
-    that depend on previous messages.
+    User identity and permissions always come from the
+    authenticated backend, never from LLM-provided arguments.
 
-    Example:
-        Previous question: What is the annual leave policy?
-        Follow-up: How many days can I get?
-
-        Rewritten question:
-        How many annual leave days are employees entitled to?
+    Returns:
+        - Tool result as a string.
+        - Filenames returned by document search.
     """
 
-    # If there is no previous conversation, the question
-    # can be used directly for retrieval.
-    if not conversation_history:
-        return question
+    # Parse the arguments supplied by the LLM.
+    try:
+        parsed_arguments = json.loads(arguments)
+    except (json.JSONDecodeError, TypeError):
+        return (
+            "Error: Invalid tool arguments. "
+            "Please provide valid JSON containing a query string.",
+            [],
+        )
 
-    # Build conversation history as readable text.
-    history = "\n".join(
-        f"{message.role}: {message.content}"
-        for message in conversation_history
+    # Ensure the arguments are a JSON object.
+    if not isinstance(parsed_arguments, dict):
+        return (
+            "Error: Tool arguments must be a JSON object.",
+            [],
+        )
+
+    # Validate the search query.
+    query = parsed_arguments.get("query")
+
+    if not isinstance(query, str) or not query.strip():
+        return (
+            "Error: The query must be a non-empty string.",
+            [],
+        )
+
+    if len(query) > 2000:
+        return (
+            "Error: The query must not exceed 2000 characters.",
+            [],
+        )
+
+    # Search only documents this authenticated employee can access.
+    search_results = await document_search(
+        db=db,
+        query=query.strip(),
+        user_id=user_id,
+        is_super_admin=is_super_admin,
+        limit=min(limit, MAX_DOCUMENTS),
     )
 
-    # Ask the LLM to make the latest question understandable
-    # without requiring the previous conversation.
-    prompt = f"""
-    You rewrite employee questions for a company document search system.
+    # Return a clear result when nothing is found.
+    if not search_results:
+        return "No documents found.", []
 
-    Use the conversation history to understand the latest question.
+    # Collect unique filenames.
+    filenames = list(
+        dict.fromkeys(
+            result["filename"]
+            for result in search_results
+        )
+    )
 
-    Rules:
-    - Rewrite the latest question as a standalone question.
-    - Preserve the original meaning.
-    - Do not answer the question.
-    - Do not add information that is not present in the conversation.
-    - If the latest question is already standalone, keep its meaning.
-    - Return only the rewritten question.
+    # Prepare complete documents for the LLM.
+    tool_documents = [
+        {
+            "filename": result["filename"],
+            "content": result["content"],
+        }
+        for result in search_results
+    ]
 
-    Conversation history:
-    {history}
+    return (
+        json.dumps(tool_documents, ensure_ascii=False),
+        filenames,
+    )
 
-    Latest question:
-    {question}
+
+# --------------------------------------------------
+# CONVERSATION MESSAGE PREPARATION
+# --------------------------------------------------
+
+def prepare_messages(
+    question: str,
+    conversation_history: list[Message] | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Prepare structured chat messages.
+
+    System instructions, conversation history, and the
+    employee's latest question remain separate messages.
     """
 
-    # Generate the standalone question.
-    rewritten_question = await generate_response(prompt)
+    messages: list[dict[str, Any]] = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT,
+        }
+    ]
 
-    # Return the original question if the LLM produces an empty response.
-    return rewritten_question.strip() or question
+    # Include previous conversation messages in chronological order.
+    if conversation_history:
+        for message in conversation_history[-20:]:
+            if message.role not in ("user", "assistant"):
+                continue
 
+            messages.append(
+                {
+                    "role": message.role,
+                    "content": message.content,
+                }
+            )
+
+    # Append the employee's latest question.
+    messages.append(
+        {
+            "role": "user",
+            "content": question,
+        }
+    )
+
+    return messages
+
+
+# --------------------------------------------------
+# ASSISTANT TOOL-CALL MESSAGE
+# --------------------------------------------------
+
+def prepare_tool_call_message(response: Any) -> dict[str, Any]:
+    """
+    Build a standard assistant tool-call message.
+
+    Only send the fields needed for the tool-calling
+    conversation instead of forwarding the entire SDK object.
+    """
+
+    return {
+        "role": "assistant",
+        "content": response.content,
+        "tool_calls": [
+            {
+                "id": tool_call.id,
+                "type": "function",
+                "function": {
+                    "name": tool_call.function.name,
+                    "arguments": tool_call.function.arguments,
+                },
+            }
+            for tool_call in response.tool_calls
+        ],
+    }
+
+
+# --------------------------------------------------
+# RAG ANSWER GENERATION
+# --------------------------------------------------
 
 async def generate_rag_answer(
     db: AsyncSession,
@@ -70,107 +228,147 @@ async def generate_rag_answer(
     user_id: int,
     is_super_admin: bool = False,
     conversation_history: list[Message] | None = None,
-    limit: int = 5,
+    limit: int = MAX_DOCUMENTS,
 ) -> dict:
     """
-    Generate an answer using authorized company documents
-    and previous conversation messages.
+    Generate an answer using LLM-controlled document searches.
 
-    Previous messages help the assistant understand follow-up
-    questions, while document retrieval provides factual context.
+    Flow:
+        1. Send system instructions, history, and question.
+        2. Let the LLM decide whether it needs to search.
+        3. Execute authorized document searches.
+        4. Return complete documents to the LLM.
+        5. Allow up to three document searches.
+        6. Force a final answer after the search limit.
+
+    Returns:
+        {
+            "answer": str,
+            "sources": list[str],
+        }
     """
 
-    # Use an empty list when no conversation history is provided.
-    if conversation_history is None:
-        conversation_history = []
+    if not question or not question.strip():
+        raise ValueError("Question cannot be empty.")
 
-    # Convert the latest question into a standalone question
-    # before performing document retrieval.
-    search_query = await rewrite_question(
-        question=question,
+    # Prepare the structured conversation.
+    messages = prepare_messages(
+        question=question.strip(),
         conversation_history=conversation_history,
     )
 
-    # Search company documents using the standalone question.
-    # Existing permission checks are applied inside hybrid_search.
-    search_results = await hybrid_search(
-        db=db,
-        query=search_query,
-        user_id=user_id,
-        is_super_admin=is_super_admin,
-        limit=limit,
-    )
+    # Track every filename returned across all search attempts.
+    sources: list[str] = []
 
-    # Return a fallback response when no relevant documents are found.
-    if not search_results:
-        return {
-            "answer": (
-                "I could not find relevant information "
-                "in the available company documents."
-            ),
-            "sources": [],
-        }
+    # Count actual document searches.
+    search_count = 0
 
-    # Prepare document context from the retrieved chunks.
-    context_parts = []
+    # Count model responses containing tool calls.
+    tool_call_rounds = 0
 
-    for index, result in enumerate(search_results, start=1):
-        context_parts.append(
-            f"""
-            Source {index}: {result['filename']}
+    # Store the final answer.
+    answer = ""
 
-            Content:
-            {result['chunk'].content}
-            """
+    # --------------------------------------------------
+    # SEARCH LOOP
+    # --------------------------------------------------
+
+    while (
+        search_count < MAX_SEARCH_ROUNDS
+        and tool_call_rounds < MAX_TOOL_CALL_ROUNDS
+    ):
+
+        response = await generate_response(
+            messages=messages,
+            tools=TOOLS,
+            tool_choice="auto",
         )
 
-    # Combine all retrieved document chunks into one context string.
-    context = "\n\n".join(context_parts)
+        tool_calls = response.tool_calls or []
 
-    # Prepare previous conversation messages for the answer prompt.
-    history = "\n".join(
-        f"{message.role}: {message.content}"
-        for message in conversation_history
-    )
+        # If no tool call was requested, the model has answered.
+        if not tool_calls:
+            answer = response.content or ""
+            break
 
-    # Create the final prompt using document context and conversation history.
-    prompt = f"""
-    You are an internal company assistant.
+        # Count this tool-call response.
+        tool_call_rounds += 1
 
-    Answer the employee's latest question using ONLY the
-    provided company document context.
-
-    Instructions:
-    - Use conversation history to understand the employee's question.
-    - Use company documents as the source of factual information.
-    - Do not treat previous assistant answers as authoritative documents.
-    - Do not invent information.
-    - If the documents do not contain the answer, say so.
-    - Give a clear and concise answer.
-    - Mention the source filenames used.
-
-    Previous conversation:
-    {history if history else "No previous conversation."}
-
-    Company document context:
-    {context}
-
-    Employee's latest question:
-    {question}
-    """
-
-    # Generate the answer using the LLM.
-    answer = await generate_response(prompt)
-
-    # Collect unique filenames from the retrieved documents.
-    sources = list(
-        dict.fromkeys(
-            result["filename"]
-            for result in search_results
+        # Add the assistant's tool-call message.
+        messages.append(
+            prepare_tool_call_message(response)
         )
-    )
 
-    # Return the answer and its document sources.
+        # Execute each requested tool call.
+        for tool_call in tool_calls:
+
+            # Do not execute more searches after reaching the limit.
+            if search_count >= MAX_SEARCH_ROUNDS:
+                tool_result = (
+                    "Error: Maximum document search limit reached. "
+                    "Please provide your best answer using the "
+                    "documents already returned."
+                )
+
+            elif tool_call.function.name != "search_documents":
+                # Unknown tools do not count as document searches.
+                # The separate tool-call limit prevents infinite retries.
+                tool_result = (
+                    "Error: Unknown tool. "
+                    "Only search_documents is available."
+                )
+
+            else:
+                # Count every search_documents attempt, including
+                # attempts with invalid arguments.
+                search_count += 1
+
+                # Execute the search using authenticated identity.
+                tool_result, found_sources = await execute_search_tool(
+                    db=db,
+                    arguments=tool_call.function.arguments,
+                    user_id=user_id,
+                    is_super_admin=is_super_admin,
+                    limit=limit,
+                )
+
+                # Keep unique filenames across all search rounds.
+                for filename in found_sources:
+                    if filename not in sources:
+                        sources.append(filename)
+
+            # Send the tool result back to the model.
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
+                    "content": tool_result,
+                }
+            )
+
+    # --------------------------------------------------
+    # FORCE FINAL ANSWER
+    # --------------------------------------------------
+
+    # If the model used all search rounds or tool-call rounds,
+    # it must answer without requesting another tool.
+    if not answer:
+        response = await generate_response(
+            messages=messages,
+            tools=TOOLS,
+            tool_choice="none",
+        )
+
+        answer = response.content or ""
+
+    # Never save or return an empty assistant response.
+    answer = answer.strip()
+
+    if not answer:
+        raise RuntimeError(
+            "The LLM returned an empty final answer."
+        )
+
     return {
         "answer": answer,
         "sources": sources,
