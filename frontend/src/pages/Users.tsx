@@ -135,7 +135,8 @@ export function UsersPage() {
 }
 
 function CreateUser({ onCreated }: { onCreated: (user: KnownUser) => void }) {
-  const { me, isSuperAdmin } = useAuth();
+  const { me, isSuperAdmin, can } = useAuth();
+  const [permissionKeys, setPermissionKeys] = useState<string[]>([]);
   const formRef = useRef<HTMLFormElement>(null);
   const roleId = useId();
   // The super admin always has the Admin role, which lets us check the hardcoded IDs.
@@ -148,9 +149,11 @@ function CreateUser({ onCreated }: { onCreated: (user: KnownUser) => void }) {
         user_email: String(form.get("email")).trim(),
         password: String(form.get("password")),
         role_id: Number(form.get("role")),
+        permission_keys: permissionKeys,
       }),
     onSuccess: (user) => {
       formRef.current?.reset();
+      setPermissionKeys([]);
       onCreated(user);
     },
   });
@@ -172,40 +175,112 @@ function CreateUser({ onCreated }: { onCreated: (user: KnownUser) => void }) {
             workarounds.ts before creating users.
           </ErrorNote>
         )}
-        <Field label="Name" name="name" maxLength={100} autoComplete="off" />
-        <Field label="Email" name="email" type="email" maxLength={255} autoComplete="off" />
-        <Field
-          label="Temporary password"
-          name="password"
-          type="password"
-          minLength={8}
-          autoComplete="new-password"
-          hint="At least 8 characters. Users can't change it themselves yet."
-        />
-        <div>
-          <label htmlFor={roleId} className="mb-1 block text-sm font-medium">
-            Role
-          </label>
-          <select id={roleId} name="role" defaultValue="2" className={inputClass}>
-            {ROLES.map((role) => (
-              <option key={role.role_id} value={role.role_id}>
-                {role.title}
-              </option>
-            ))}
-          </select>
-          <p className="mt-1 text-sm text-soft">
-            A role is only a label. Access comes from permissions.
-          </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Name" name="name" maxLength={100} autoComplete="off" />
+          <Field label="Email" name="email" type="email" maxLength={255} autoComplete="off" />
+          <Field
+            label="Temporary password"
+            name="password"
+            type="password"
+            minLength={8}
+            autoComplete="new-password"
+            hint="At least 8 characters. They can't change it yet."
+          />
+          <div>
+            <label htmlFor={roleId} className="mb-1 block text-sm font-medium">
+              Role
+            </label>
+            <select id={roleId} name="role" defaultValue="2" className={inputClass}>
+              {ROLES.map((role) => (
+                <option key={role.role_id} value={role.role_id}>
+                  {role.title}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-sm text-soft">Only a label. Access comes from permissions.</p>
+          </div>
         </div>
-        {create.isError && <ErrorNote>{create.error.message}</ErrorNote>}
-        {create.isSuccess && (
-          <Note>Created {create.data.user_name}. New accounts start without permissions.</Note>
+        {can("manage_permissions") && (
+          <div className="border-t border-line pt-4">
+            <h3 className="mb-2 font-medium">Permissions (optional)</h3>
+            {!isSuperAdmin && (
+              <p className="mb-2 text-sm text-soft">
+                You can only give permissions you have yourself.
+              </p>
+            )}
+            <PermissionCheckboxes
+              rows={PERMISSIONS}
+              disabled={create.isPending}
+              isLocked={(key) => !can(key)}
+              isChecked={(key) => permissionKeys.includes(key)}
+              onChange={(key, checked) =>
+                setPermissionKeys((current) =>
+                  checked ? [...current, key] : current.filter((other) => other !== key),
+                )
+              }
+            />
+          </div>
         )}
+        {create.isError && <ErrorNote>{create.error.message}</ErrorNote>}
+        {create.isSuccess && <Note>Created {create.data.user_name} without permissions.</Note>}
         <Button type="submit" disabled={create.isPending || rolesMismatch}>
           {create.isPending ? "Creating…" : "Create user"}
         </Button>
       </form>
     </section>
+  );
+}
+
+type PermissionRow = { key: string; label: string };
+
+// The group heading already says these are documents they can view.
+const shortLabel = (label: string) =>
+  label.replace(/^View (.)/, (_, first: string) => first.toUpperCase());
+
+function PermissionCheckboxes({
+  rows,
+  disabled,
+  isLocked,
+  isChecked,
+  onChange,
+}: {
+  rows: PermissionRow[];
+  disabled: boolean;
+  isLocked: (key: string) => boolean;
+  isChecked: (key: string) => boolean;
+  onChange: (key: string, checked: boolean) => void;
+}) {
+  const isView = (row: PermissionRow) => row.key.startsWith("view_");
+  const groups = [
+    { title: "Documents they can find", rows: rows.filter(isView) },
+    { title: "Things they can manage", rows: rows.filter((row) => !isView(row)) },
+  ];
+
+  return (
+    <div className="space-y-3">
+      {groups.map((group) => (
+        <fieldset key={group.title} disabled={disabled}>
+          <legend className="mb-1 text-sm text-soft">{group.title}</legend>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-x-4">
+            {group.rows.map((row) => (
+              <label
+                key={row.key}
+                className="flex items-center gap-2.5 py-1.5 text-sm has-disabled:text-soft"
+              >
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0 accent-accent"
+                  disabled={isLocked(row.key)}
+                  checked={isChecked(row.key)}
+                  onChange={(event) => onChange(row.key, event.target.checked)}
+                />
+                {shortLabel(row.label)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+    </div>
   );
 }
 
@@ -240,18 +315,15 @@ function PermissionEditor({ user, isNew }: { user: KnownUser; isNew: boolean }) 
       .map((p) => ({ key: p.permission_key, label: p.permission_key })),
   ];
 
-  const isView = (row: { key: string }) => row.key.startsWith("view_");
-  const groups = [
-    { title: "Documents they can find", rows: rows.filter(isView) },
-    { title: "Things they can manage", rows: rows.filter((row) => !isView(row)) },
-  ];
-
   return (
     <section>
       <h2 className="mb-4 text-lg font-semibold">What {displayName(user)} can do</h2>
       {isNew && !save.isSuccess && (
         <div className="mb-4">
-          <Note>Created {displayName(user)}. New accounts start without permissions.</Note>
+          <Note>
+            Created {displayName(user)}
+            {current.data && !current.data.some((p) => p.is_enabled) && " without permissions"}.
+          </Note>
         </div>
       )}
       {current.isPending && <p className="text-soft">Loading permissions…</p>}
@@ -274,33 +346,16 @@ function PermissionEditor({ user, isNew }: { user: KnownUser; isNew: boolean }) 
               You can only give permissions you have yourself. You can remove any permission.
             </p>
           )}
-          <div className="space-y-6">
-            {groups.map((group) => (
-              <fieldset key={group.title} disabled={save.isPending}>
-                <legend className="mb-1 text-sm text-soft">{group.title}</legend>
-                <div className="divide-y divide-line">
-                  {group.rows.map((row) => (
-                    <label
-                      key={row.key}
-                      className="flex items-center justify-between gap-4 py-3 has-disabled:text-soft"
-                    >
-                      {row.label}
-                      <input
-                        type="checkbox"
-                        className="size-5 shrink-0 accent-accent"
-                        disabled={!can(row.key) && !enabled(row.key)}
-                        checked={changes[row.key] ?? enabled(row.key)}
-                        onChange={(event) => {
-                          save.reset();
-                          setChanges({ ...changes, [row.key]: event.target.checked });
-                        }}
-                      />
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            ))}
-          </div>
+          <PermissionCheckboxes
+            rows={rows}
+            disabled={save.isPending}
+            isLocked={(key) => !can(key) && !enabled(key)}
+            isChecked={(key) => changes[key] ?? enabled(key)}
+            onChange={(key, checked) => {
+              save.reset();
+              setChanges({ ...changes, [key]: checked });
+            }}
+          />
           <div className="mt-4 space-y-3">
             {save.isError && <ErrorNote>{save.error.message}</ErrorNote>}
             {save.isSuccess && <Note>Permissions saved.</Note>}
