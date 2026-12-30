@@ -146,6 +146,7 @@ export const api = {
     user_email: string;
     password: string;
     role_id: number;
+    permission_keys: string[];
   }) => post<User>("/users/new-user", data),
   permissions: (userId: number) => request<Permission[]>(`/users/${userId}/permissions`),
   setPermissions: (
