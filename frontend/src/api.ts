@@ -11,6 +11,12 @@ export type Permission = {
   is_enabled: boolean;
 };
 
+export type PermissionOption = {
+  permission_id: number;
+  permission_key: string;
+  description: string | null;
+};
+
 export type SearchResult = {
   document_id: number;
   chunk_id: number;
@@ -56,10 +62,11 @@ export type ChatReply = {
 
 export type UploadResult = {
   filename: string;
-  status: "ingested" | "saved_pending_conversion" | "failed";
+  status: "ingested" | "unsupported_format" | "failed";
   document_id?: number;
   storage_path?: string;
   error?: string;
+  message?: string;
 };
 
 export class ApiError extends Error {
@@ -145,6 +152,7 @@ export const api = {
     userId: number,
     permissions: { permission_key: string; is_enabled: boolean }[],
   ) => post<Permission[]>(`/users/${userId}/permissions`, { permissions }),
+  permissionOptions: () => request<PermissionOption[]>("/permissions/"),
   search: (query: string, signal?: AbortSignal) =>
     request<SearchResponse>("/rag/search", {
       method: "POST",
@@ -159,9 +167,11 @@ export const api = {
     post<ChatReply>(`/conversations/${id}/messages`, { content }),
   deleteConversation: (id: number) =>
     request<unknown>(`/conversations/${id}`, { method: "DELETE" }),
-  upload: async (file: File) => {
+  upload: async (file: File, permissionIds: number[]) => {
     const form = new FormData();
     form.append("files", file);
+    // One entry per file. The backend matches them by position.
+    form.append("document_permissions", JSON.stringify([{ permission_ids: permissionIds }]));
     const response = await request<{ results: UploadResult[] }>("/documents/upload", {
       method: "POST",
       body: form,

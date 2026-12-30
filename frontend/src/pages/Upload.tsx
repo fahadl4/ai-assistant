@@ -1,13 +1,14 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileUp, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, session } from "../api";
-import { Button, cardClass, FileName, PageTitle } from "../ui";
+import { Button, cardClass, ErrorNote, FileName, PageTitle } from "../ui";
+import { PERMISSIONS } from "../workarounds";
 
 type Item = {
   id: string;
   file: File;
-  state: "waiting" | "uploading" | "ingested" | "saved" | "failed";
+  state: "waiting" | "uploading" | "ingested" | "failed";
   message?: string;
 };
 
@@ -15,9 +16,11 @@ const LABELS: Record<Item["state"], string> = {
   waiting: "Ready to upload",
   uploading: "Uploading…",
   ingested: "Searchable",
-  saved: "Saved, not searchable",
   failed: "Failed",
 };
+
+const permissionLabel = (key: string) =>
+  PERMISSIONS.find((permission) => permission.key === key)?.label ?? key;
 
 export function UploadPage() {
   const queryClient = useQueryClient();
@@ -25,6 +28,11 @@ export function UploadPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
+
+  const [permissionIds, setPermissionIds] = useState<number[]>([]);
+  const options = useQuery({ queryKey: ["permission-options"], queryFn: api.permissionOptions });
+  // The other permissions are about managing the app, not reading documents.
+  const viewOptions = options.data?.filter((p) => p.permission_key.startsWith("view_"));
 
   const waiting = items.filter((item) => item.state === "waiting");
 
@@ -55,11 +63,9 @@ export function UploadPage() {
       if (session.get() !== token) break; // Signed out part-way through.
       update(item.id, { state: "uploading" });
       try {
-        const result = await api.upload(item.file);
+        const result = await api.upload(item.file, permissionIds);
         if (result.status === "ingested") update(item.id, { state: "ingested" });
-        else if (result.status === "failed")
-          update(item.id, { state: "failed", message: result.error });
-        else update(item.id, { state: "saved" });
+        else update(item.id, { state: "failed", message: result.error ?? result.message });
       } catch (error) {
         update(item.id, { state: "failed", message: (error as Error).message });
       }
@@ -71,7 +77,7 @@ export function UploadPage() {
   return (
     <>
       <PageTitle title="Upload documents">
-        Add Markdown files to search. For now, only the super admin can find uploaded documents.
+        Add Markdown files and choose who can find them.
       </PageTitle>
 
       <div
@@ -136,7 +142,44 @@ export function UploadPage() {
               </li>
             ))}
           </ul>
-          <Button className="mt-4" disabled={busy || waiting.length === 0} onClick={uploadAll}>
+          {waiting.length > 0 && (
+            <fieldset disabled={busy} className={`mt-6 px-4 pb-1 ${cardClass}`}>
+              <legend className="px-1 font-medium">Who can find these files?</legend>
+              <p className="text-sm text-soft">
+                People need all of the selected permissions. Your choice applies to every file
+                waiting to upload.
+              </p>
+              {options.isPending && <p className="py-3 text-soft">Loading permissions…</p>}
+              {options.isError && <ErrorNote>{options.error.message}</ErrorNote>}
+              <div className="divide-y divide-line">
+                {viewOptions?.map((option) => (
+                  <label
+                    key={option.permission_id}
+                    className="flex items-center justify-between gap-4 py-3"
+                  >
+                    {permissionLabel(option.permission_key)}
+                    <input
+                      type="checkbox"
+                      className="size-5 shrink-0 accent-accent"
+                      checked={permissionIds.includes(option.permission_id)}
+                      onChange={(event) =>
+                        setPermissionIds((current) =>
+                          event.target.checked
+                            ? [...current, option.permission_id]
+                            : current.filter((id) => id !== option.permission_id),
+                        )
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          <Button
+            className="mt-4"
+            disabled={busy || waiting.length === 0 || permissionIds.length === 0}
+            onClick={uploadAll}
+          >
             {busy
               ? "Uploading…"
               : waiting.length === 0
